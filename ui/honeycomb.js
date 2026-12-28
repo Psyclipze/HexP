@@ -1,0 +1,67 @@
+// Shared by the main process (window shape and blur) and the page (cell outlines), so they always line up.
+export const HEX_WIDTH = 40;
+export const HEX_RADIUS = HEX_WIDTH / Math.sqrt(3);
+const ROW_HEIGHT = HEX_RADIUS * 1.5;
+
+// Pointy-top hexagons of an endless grid that fit inside the area, or with `partial` all that reach into it.
+// The anchor is where the grid starts, relative to the area, so resizing can keep existing cells still while
+// adding or removing others. The offset is where the area itself sits.
+export function hexCells(width, height, anchor = { x: 0, y: 0 }, offset = { x: 0, y: 0 }, partial = false) {
+  const cells = [];
+  const slack = 0.001;
+  const size = HEX_RADIUS * 2;
+  // How far a cell may stick out of the area.
+  const overX = partial ? HEX_WIDTH - 2 * slack : 0;
+  const overY = partial ? size - 2 * slack : 0;
+  for (let row = Math.ceil((-anchor.y - overY - slack) / ROW_HEIGHT);
+    anchor.y + row * ROW_HEIGHT + size <= height + overY + slack; row++) {
+    const start = anchor.x + Math.abs(row % 2) * HEX_WIDTH / 2;
+    for (let column = Math.ceil((-start - overX - slack) / HEX_WIDTH);
+      start + (column + 1) * HEX_WIDTH <= width + overX + slack; column++) {
+      cells.push({
+        row,
+        x: offset.x + start + (column + 0.5) * HEX_WIDTH,
+        y: offset.y + anchor.y + row * ROW_HEIGHT + HEX_RADIUS,
+      });
+    }
+  }
+  return cells;
+}
+
+// The anchor that puts a whole cell exactly in the top-right corner.
+export function cornerAnchor(width) {
+  return { x: width % HEX_WIDTH, y: 0 };
+}
+
+// Six [x, y] corners, clockwise from the top.
+export function hexCorners({ x, y }) {
+  const w = HEX_WIDTH / 2;
+  const r = HEX_RADIUS;
+  return [[x, y - r], [x + w, y - r / 2], [x + w, y + r / 2], [x, y + r], [x - w, y + r / 2], [x - w, y - r / 2]];
+}
+
+// One-pixel-high rectangles covering the union of the cells, with a pixel to spare on either side
+// so the outer half of the outline is not clipped off.
+export function hexShape(width, height, anchor, offset = { x: 0, y: 0 }) {
+  const cells = hexCells(width, height, anchor, offset);
+  const shape = [];
+  for (let y = offset.y - 1; y <= offset.y + height; y++) {
+    const covered = [];
+    for (const cell of cells) {
+      // Measured from the nearest of this pixel row and its neighbours.
+      const dy = Math.max(0, Math.abs(y + 0.5 - cell.y) - 1);
+      if (dy >= HEX_RADIUS) continue;
+      const half = Math.min(HEX_WIDTH / 2, (HEX_RADIUS - dy) * Math.sqrt(3));
+      covered.push({ from: Math.floor(cell.x - half) - 1, to: Math.ceil(cell.x + half) + 1 });
+    }
+    // Two rows of cells overlap in places, so sort before merging.
+    const spans = [];
+    for (const span of covered.sort((a, b) => a.from - b.from)) {
+      const last = spans.at(-1);
+      if (last && span.from <= last.to) last.to = Math.max(last.to, span.to);
+      else spans.push(span);
+    }
+    for (const { from, to } of spans) shape.push({ x: from, y, width: to - from, height: 1 });
+  }
+  return shape;
+}

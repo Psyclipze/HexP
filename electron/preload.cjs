@@ -1,0 +1,13 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("electronAPI", {
+  closeWindow: () => ipcRenderer.send("window-close"),
+  getLayout: () => ipcRenderer.invoke("honeycomb-layout"),
+  onLayout: (callback) => ipcRenderer.on("honeycomb-layout", (_event, layout) => callback(layout)),
+  drawn: () => ipcRenderer.send("honeycomb-drawn"),
+  minimizeWindow: () => ipcRenderer.send("window-minimize"),
+  toggleMaximize: () => ipcRenderer.send("toggle-maximize"),
+  startDrag: (edges) => ipcRenderer.send("drag-start", edges),
+  moveDrag: () => ipcRenderer.send("drag-move"),
+  endDrag: () => ipcRenderer.send("drag-end"),
+});

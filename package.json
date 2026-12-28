@@ -1,0 +1,37 @@
+{
+  "name": "hexp-browser",
+  "version": "0.0.1",
+  "description": "A web browser built with Electron and Chromium",
+  "type": "module",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --debug",
+    "dist:win": "electron-builder --win nsis portable --x64",
+    "dist:win:installer": "electron-builder --win nsis --x64",
+    "dist:win:portable": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.hexp.browser",
+    "productName": "HexP",
+    "files": [
+      "electron/**/*",
+      "ui/**/*",
+      "build/Release/hex_blur.node"
+    ],
+    "asarUnpack": [
+      "build/Release/hex_blur.node"
+    ]
+  },
+  "keywords": [
+    "browser",
+    "electron",
+    "chromium"
+  ],
+  "author": "",
+  "license": "MIT"
+}

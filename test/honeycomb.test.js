@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexShape } from "../ui/honeycomb.js";
+
+test("a maximized honeycomb covers the rectangle, with a whole cell in the top-right corner", () => {
+  for (const [width, height] of [[1920, 1040], [3440, 1392], [215, 160]]) {
+    const cells = hexCells(width, height, cornerAnchor(width), undefined, true);
+    const covered = (x, y) => cells.some((cell) => {
+      const dx = Math.abs(x - cell.x);
+      return dx <= HEX_WIDTH / 2 && Math.abs(y - cell.y) <= HEX_RADIUS - dx / Math.sqrt(3) + 0.001;
+    });
+    for (let x = 0; x <= width; x += 5) {
+      for (const y of [0, 1, height - 1, height]) assert.ok(covered(x, y), `gap at ${x},${y} of ${width}x${height}`);
+    }
+    for (let y = 0; y <= height; y += 5) {
+      for (const x of [0, width]) assert.ok(covered(x, y), `gap at ${x},${y} of ${width}x${height}`);
+    }
+    assert.ok(hexCells(width, height, cornerAnchor(width)).some((cell) =>
+      Math.abs(cell.x + HEX_WIDTH / 2 - width) < 0.01 && Math.abs(cell.y - HEX_RADIUS) < 0.01));
+  }
+});
+
+test("the window shape has no holes where rows of cells interlock", () => {
+  const rects = hexShape(640, 400);
+  for (const cell of hexCells(640, 400)) {
+    const x = Math.round(cell.x);
+    const y = Math.floor(cell.y);
+    for (let offset = -10; offset <= 10; offset++) {
+      assert.ok(rects.some((rect) => rect.y === y + offset && x >= rect.x && x < rect.x + rect.width),
+        `missing pixel ${x},${y + offset}`);
+    }
+  }
+  // Between two neighbouring cells in the band shared with the next row.
+  const [first, second] = hexCells(640, 400);
+  const x = Math.round((first.x + second.x) / 2);
+  const y = Math.floor(first.y + 17);
+  assert.ok(rects.some((rect) => rect.y === y && x >= rect.x && x < rect.x + rect.width));
+});
+
+test("the window shape leaves room for the outer half of the outline", () => {
+  const rects = hexShape(640, 400);
+  const covers = (x, y) => rects.some((rect) => rect.y === y && x >= rect.x && x < rect.x + rect.width);
+  const [first] = hexCells(640, 400);
+  assert.ok(covers(Math.floor(first.x - 20) - 1, Math.floor(first.y)), "left side is clipped");
+  assert.ok(covers(Math.floor(first.x), Math.round(first.y - 23.1) - 1), "top tip is clipped");
+});
+
+test("cells stay put on screen when the left or top edge is dragged", () => {
+  // Growing by 30 px to the left and 50 px upwards moves the anchor by the same amounts.
+  const after = hexCells(670, 450, { x: 30, y: 50 });
+  for (const cell of hexCells(640, 400)) {
+    assert.ok(after.some(({ x, y }) => Math.abs(x - cell.x - 30) < 0.01 && Math.abs(y - cell.y - 50) < 0.01));
+  }
+  assert.ok(after.some(({ y }) => y < 50), "no row was added above");
+});

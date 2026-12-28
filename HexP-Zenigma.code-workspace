@@ -1,0 +1,12 @@
+{
+  "folders": [
+    {
+      "name": "HexP",
+      "path": "."
+    },
+    {
+      "name": "Zenigma",
+      "path": "../Zenigma"
+    }
+  ]
+}
