@@ -264,6 +264,7 @@ setIcon(minimizeButton, "min");
 setIcon(closeButton, "close");
 for (const [button, action] of [
   ...(isMainWindow ? [[toolboxButton, "openToolbox"]] : []),
+  ...(!isMainWindow ? [[separatorButton, "separateWindow"]] : []),
   [minimizeButton, "minimizeWindow"],
   [maximizeButton, "toggleMaximize"],
   [closeButton, "closeWindow"],

@@ -1,9 +1,14 @@
 # Tried ideas
 
 Problems met while building the window: what failed and what works. Read the
-matching section before changing the window, blur, dragging or hit areas.
+matching section before changing the window, blur, dragging or hit areas. This
+is the short version; measurements and causes are in
+[experiments/](./experiments/), and the requirements in
+[README.md](./README.md).
 
 ## Blur behind a window that is not a rectangle
+
+Details: [experiments/blur.md](./experiments/blur.md).
 
 **Works:** a native module (`native/hex_blur.cpp`) that puts a
 Windows.UI.Composition host backdrop brush behind the page and clips it with a
@@ -16,11 +21,14 @@ Building it needs Visual Studio Build Tools and a Windows SDK.
 - Electron `backgroundMaterial: "acrylic"`. Fine for a rectangle, and needs no
   SDK, but it fills the whole rectangle. Keeping it on without focus also needed
   an extra `WM_NCACTIVATE` call through `koffi`.
-- `window.setShape` to cut the acrylic. It clips the page and clicks, not the blur.
+- `window.setShape` to cut the acrylic. It clips the page and clicks, not the
+  acrylic. (It does cut the native module's blur.)
 - `SetWindowCompositionAttribute` blur (accent states 3 and 4). It ignores the
   window region too.
 
 ## Window shape
+
+Details: [experiments/window.md](./experiments/window.md).
 
 - `setShape` takes rectangles, so the shape is one-pixel-high strips.
 - Neighbouring rows of hexagons overlap. Sort the spans in a strip before merging
@@ -49,19 +57,46 @@ window while dragging and the honeycomb at rest.
 is not ahead of the outlines. Resizing moves the grid's anchor so existing cells
 stay put on screen.
 
-## Grouping windows (planned)
+## Grouping windows (in progress)
 
-No window-grouping approach has been implemented or verified yet. The working
-and failed techniques above were tested for individual windows; they do not
-prove that multiple windows can be joined without seams, flicker or input
-problems.
+Details: [experiments/grouping.md](./experiments/grouping.md).
 
-The [grouping roadmap](./window-grouping-roadmap.md) starts with a prototype
-comparing a shared native host with coordinated separate windows. Test their
-blur, shapes, hit areas and transitions before choosing one. Add actual trial
-results and non-obvious fixes here as the work progresses.
+Each member is its own window covering the work area; a group moves their
+honeycombs together. A shared native host has not been tried.
+
+**Works:**
+
+- `disable-features=CalculateNativeWinOcclusion`. While a window is dragged its
+  shape is the whole work area, so Chromium thought the window under it was
+  hidden and stopped painting it: its shape moved but its picture stayed.
+- Snapping on the hex grid (`findHexSnap` in `electron/window-group.js`), any
+  side and any position. It triggers if the windows can touch within 40px, then
+  may go a tile further to leave no holes in the seam.
+- Keeping the fraction of a pixel in the anchor after a snap (rows are 34.64px
+  apart), with half a pixel of slack in `hexCells`.
+- Raising the whole group when one member gets focus.
+- One blur for the group (`electron/group-blur.js`). A window's blur only takes
+  in what is behind its own shape, so two blurs do not blend where they meet.
+  The lowest member (carrier) adds the others' drawn cells to its blur and
+  shape, and `keepBelow` in the native module keeps it under them while Windows
+  raises it. Compare with a large dark circle behind one side of the seam; a
+  straight colour edge or stripes hide the difference.
+
+**Did not work:**
+
+- Giving only the blur's clip the other window's cells: the window shape from
+  `setShape` also cuts the blur, so it needs them too.
+- Snapping the areas' rectangles edge to edge. Whole cells do not fill an area,
+  so grids ended up offset, overlapping or apart.
+- Preferring the most shared cell sides: it can slide a window along a side.
+- Preferring the nearest place: zigzag edges can touch and still leave holes.
+
+**Not checked yet:** flicker in frame sequences, clicks at the seam, several
+displays and display scaling.
 
 ## Close button in the corner cell
+
+Details: [experiments/controls.md](./experiments/controls.md).
 
 **Works:** the page decides between pressing and resizing from the pointer position
 (`buttonAt` in `ui/renderer.js`, used by the window buttons). Only a strip
@@ -95,6 +130,8 @@ the cells that only partly reach into the area, so it becomes a full rectangle.
 
 ## Taskbar thumbnail
 
+Details: [experiments/preview-and-state.md](./experiments/preview-and-state.md).
+
 Because the window covers the work area, its thumbnail was mostly grey with a small
 honeycomb in it.
 
@@ -118,6 +155,8 @@ In test scripts, point `app.setPath("userData", ...)` at a temporary folder so t
 real saved state is not overwritten.
 
 ## Testing the window
+
+Details: [experiments/testing.md](./experiments/testing.md).
 
 A temporary Electron script can import `electron/main.js`, replace
 `screen.getCursorScreenPoint` inside `app.whenReady`, and drive drags with

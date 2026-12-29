@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   drawn: () => ipcRenderer.send("honeycomb-drawn"),
   minimizeWindow: () => ipcRenderer.send("window-minimize"),
   openToolbox: () => ipcRenderer.send("open-toolbox"),
+  separateWindow: () => ipcRenderer.send("separate-window"),
   toggleMaximize: () => ipcRenderer.send("toggle-maximize"),
   startDrag: (edges) => ipcRenderer.send("drag-start", edges),
   moveDrag: () => ipcRenderer.send("drag-move"),

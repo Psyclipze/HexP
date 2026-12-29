@@ -2,7 +2,6 @@
 
 ## Todo
 
-- [ ] Implement window snapping and grouping ([roadmap](documentation/window-grouping-roadmap.md))
 - [ ] Implement option for hexagon orientation (in general tools should also have alternative orientation)
 - [ ] Add url tool
 - [ ] Add navigation tool
@@ -11,6 +10,7 @@
 
 ## In Progress
 
+- [ ] Implement window snapping and grouping ([roadmap](documentation/window-grouping-roadmap.md))
 - [ ] Implement modular window builder functionality
     - [x] Implement tiles separately and not as one svg
     - [ ] Add toolbox window with tool selection to add to other windows

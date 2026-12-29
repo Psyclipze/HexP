@@ -15,7 +15,10 @@ const MIN_HEIGHT = 150;
 // The window itself always covers the screen's work area, because changing a see-through window's
 // bounds flickers. Only the honeycomb inside it moves and resizes; the rest is invisible and click-through.
 // The name is what the window's position and size are remembered under.
-export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH, height: START_HEIGHT }) {
+// onChange is called when the cells have been redrawn or the window is minimized or restored, so that
+// a group can bring its shared blur up to date.
+export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH, height: START_HEIGHT },
+  onChange = () => {}) {
   const handle = window.getNativeWindowHandle();
   const { webContents } = window;
   const stateFile = path.join(app.getPath("userData"), "window-state.json");
@@ -28,6 +31,12 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
   let restore = null;
   let drag = null;
   let blurPoints = null;
+  let shape = [];
+  // The blur points and shape of the cells that the page has drawn.
+  let drawn = null;
+  // The windows whose blur this one draws, and whether another one draws this window's.
+  let borrowed = [];
+  let lent = false;
   // The part of the window the honeycomb takes up, shown as its taskbar thumbnail.
   let honeycombRect = null;
   const preview = applyPreview(window, native, () => honeycombRect);
@@ -45,6 +54,7 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
   const save = () => saveWindowState(stateFile, name,
     { ...(restore ?? { area, anchor }), maximized: restore !== null });
 
+
   const layout = () => {
     const bounds = window.getBounds();
     return {
@@ -55,6 +65,19 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
       maximized: restore !== null,
     };
   };
+  // The shape limits where clicks land and also what is blurred. While dragging it stays open, so it
+  // cannot clip a honeycomb that the page has not redrawn yet.
+  const applyShape = () => {
+    const bounds = window.getBounds();
+    window.setShape(drag
+      ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
+      : [...shape, ...borrowed.flatMap((other) => other.getDrawn()?.shape ?? [])]);
+  };
+  const drawBlur = () => {
+    if (!drawn) return;
+    const parts = lent ? [] : [drawn, ...borrowed.map((other) => other.getDrawn()).filter(Boolean)];
+    native.update(handle, Float32Array.from(parts.flatMap((part) => [...part.points])), 6);
+  };
   const update = () => {
     const { width, height, offset, maximized } = layout();
     const bounds = window.getBounds();
@@ -63,11 +86,8 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     const points = cells.flatMap((cell) => hexCorners(cell).flat());
     blurPoints = Float32Array.from(points, (value) => value * scale);
     const whole = { ...offset, width, height };
-    // The shape only limits where clicks land. While dragging it stays open, so it cannot clip a
-    // honeycomb that the page has not redrawn yet.
-    window.setShape(drag
-      ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
-      : maximized ? [whole] : hexShape(width, height, anchor, offset));
+    shape = maximized ? [whole] : hexShape(width, height, anchor, offset);
+    applyShape();
     if (!drag && cells.length) {
       const xs = cells.map((cell) => cell.x);
       const ys = cells.map((cell) => cell.y);
@@ -90,6 +110,41 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     update();
   };
 
+  // Moves the cells by any distance. The area stays in whole pixels and the anchor takes up the rest.
+  const shift = (dx, dy) => {
+    const place = (position, start, delta) => {
+      const origin = position + start + delta;
+      const next = Math.round(origin - Math.round(start));
+      return [next, origin - next];
+    };
+    const [x, anchorX] = place(area.x, anchor.x, dx);
+    const [y, anchorY] = place(area.y, anchor.y, dy);
+    area = { ...area, x, y };
+    anchor = { x: anchorX, y: anchorY };
+    coverDisplay(screen.getDisplayMatching(area));
+    update();
+  };
+  const controller = {
+    raise: () => window.moveTop(),
+    getArea: () => ({ ...area }),
+    // The whole cells, in screen coordinates.
+    getCells: () => hexCells(area.width, area.height, anchor, area),
+    isMaximized: () => restore !== null,
+    shift,
+    save,
+    handle,
+    getBounds: () => window.getBounds(),
+    getDrawn: () => drawn,
+    canShare: () => !window.isMinimized() && restore === null,
+    share: (others, isLent) => {
+      borrowed = others;
+      lent = isLent;
+      applyShape();
+      drawBlur();
+      native.keepBelow(handle, borrowed.map((other) => other.handle));
+    },
+  };
+
   if (saved?.maximized) maximize();
   coverDisplay(screen.getDisplayMatching(area));
   update();
@@ -101,9 +156,13 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
   webContents.ipc.handle("honeycomb-layout", layout);
   // The blur follows once the page is about to show the same cells, so they move together.
   webContents.ipc.on("honeycomb-drawn", () => {
-    native.update(handle, blurPoints, 6);
+    drawn = { points: blurPoints, shape };
+    drawBlur();
+    onChange();
     if (!drag) preview.refresh();
   });
+  window.on("minimize", onChange);
+  window.on("restore", onChange);
   webContents.ipc.on("toggle-maximize", () => {
     if (restore) {
       ({ area, anchor } = restore);
@@ -176,4 +235,5 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     area = { x, y, width, height };
     update();
   });
+  return controller;
 }

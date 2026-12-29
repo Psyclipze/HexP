@@ -39,6 +39,7 @@ test("window buttons and hover tilt work during layout changes", async () => {
   let moved = 0;
   let ended = 0;
   let toolboxOpened = 0;
+  let separateOpened = 0;
   let frameId = 0;
   let time = 0;
   const frames = new Map();
@@ -70,6 +71,7 @@ test("window buttons and hover tilt work during layout changes", async () => {
       },
       endDrag() { ended++; onLayout(layout); },
       openToolbox() { toolboxOpened++; },
+      separateWindow() { separateOpened++; },
     },
   };
   const flush = () => {
@@ -165,7 +167,9 @@ test("window buttons and hover tilt work during layout changes", async () => {
     assert.equal(secondaryToolbox.hidden, true);
     assert.equal(secondarySeparator.hidden, false);
     assert.equal(parseFloat(secondaryMinimize.style.left) - parseFloat(secondarySeparator.style.left), 40);
-    assert.equal(secondarySeparator.listeners.click, undefined, "separator must remain inactive");
+    assert.equal(typeof secondarySeparator.listeners.click, "function", "separator must activate");
+    secondarySeparator.listeners.click();
+    assert.equal(separateOpened, 1);
     pointer("pointerdown", parseFloat(secondarySeparator.style.left) + 20,
       parseFloat(secondarySeparator.style.top) + HEX_RADIUS);
     assert.equal(started, 2, "separator placeholder started a drag");

@@ -18,7 +18,8 @@ export function loadWindowState(file, name, minWidth, minHeight) {
   const state = readAll(file)[name];
   if (!state) return null;
   const { x, y, width, height, anchor } = state;
-  if (![x, y, width, height, anchor?.x, anchor?.y].every(Number.isSafeInteger) ||
+  // The anchor is between pixels after snapping to another window's grid.
+  if (![x, y, width, height].every(Number.isSafeInteger) || ![anchor?.x, anchor?.y].every(Number.isFinite) ||
       width < minWidth || height < minHeight) {
     console.error("Could not load window state: invalid saved state");
     return null;

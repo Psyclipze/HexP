@@ -1,0 +1,87 @@
+# Window shape, moving, resizing and maximizing
+
+Code: [`ui/honeycomb.js`](../../ui/honeycomb.js),
+[`electron/honeycomb-window.js`](../../electron/honeycomb-window.js),
+[`ui/renderer.js`](../../ui/renderer.js).
+
+## Grid
+
+- Pointy-top hexagons, `HEX_WIDTH` = 40px, radius 40/√3, rows 34.64px apart,
+  every other row shifted by 20px.
+- `hexCells` returns the whole cells that fit in an area, or with `partial` all
+  that reach into it.
+- The anchor is where the grid starts relative to the area. Changing it together
+  with the area keeps existing cells still on screen.
+- The same module is used by the main process (shape, blur) and the page
+  (outlines), so they cannot drift apart.
+
+## Shape
+
+`setShape` takes rectangles only, so `hexShape` makes one-pixel-high strips.
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| Holes in the shape | Neighbouring rows overlap, and spans were merged in the order found | Sort the spans of a strip before merging |
+| Outer half of the outline cut off, visible as a blink when the shape was opened and closed | Shape exactly as large as the cells | 1px to spare on every side |
+
+The shape limits clicks, what the page shows, and the composition blur.
+
+## Moving and resizing
+
+### Current solution
+
+The window always covers the display's work area and never changes bounds during
+a drag. Only the honeycomb's rectangle (`area`) inside it changes. Outside the
+shape the window is invisible and click-through.
+
+- While dragging, the shape is the whole window, so a honeycomb the page has not
+  redrawn yet is not clipped.
+- At rest, the shape is the honeycomb.
+- The tint is the fill of the cell paths, not the page background.
+- The page reports pointer events; the main process reads
+  `screen.getCursorScreenPoint()` and applies the difference to the area.
+- The cursor is clamped to the work area, so the grabbed spot stays on screen.
+- Resizing moves in steps of whole cells. Minimum size 200 × 150.
+
+### Flicker
+
+This took three attempts.
+
+| # | Approach | Measured result |
+| --- | --- | --- |
+| 1 | `setBounds` on every pointer move | Resizing from the top or bottom flickered: the old picture appears at the new position until the page repaints. A top-edge drag showed over 20 direction reversals; left was the same but less visible; right and bottom were fine. |
+| 2 | Enlarge the window when the drag starts, shrink it when it ends | No reversals during the drag, but one hard blink (1–2 frames) at press and at release, mainly from the top and left. |
+| 3 | Window always covers the work area | Pressing and releasing without moving changes no pixels. No jumps from top, left or bottom-right (simulated drags). |
+
+Attempt 3 also needed the 1px spare in the shape (above).
+
+Side effect: taskbar and Alt+Tab pictures showed a mostly empty screen, see
+[preview-and-state.md](./preview-and-state.md#taskbar-thumbnail).
+
+Native resizing is not an option: Electron does not support it for transparent
+windows.
+
+## Maximizing
+
+Windows' own maximize does nothing useful, as the window already covers the work
+area.
+
+1. First version: as many whole tiles as fit. The zigzag edge left gaps.
+2. Changed on request: the area becomes the work area and cells that only partly
+   reach into it are included (`partial`), so it is a full rectangle without the
+   taskbar.
+
+- `cornerAnchor` puts a whole cell exactly in the top-right corner for the close
+  button.
+- The earlier area and anchor are kept in `restore` and saved, so a window
+  closed while maximized opens maximized and can still be restored.
+- Dragging a maximized window restores the old size with the grabbed spot under
+  the cursor. Dragging an edge resizes from the maximized size. Pressing without
+  moving keeps it maximized.
+- A `display-metrics-changed` event fills the display again.
+
+Limits:
+
+- The close button is still a hexagon, so the very corner pixel of the screen
+  misses it and starts a resize.
+- About 3,300 tiles are drawn; speed has not been measured.

@@ -1,8 +1,8 @@
 // Shared by the main process (window shape and blur) and the page (cell outlines), so they always line up.
 export const HEX_WIDTH = 40;
 export const HEX_RADIUS = HEX_WIDTH / Math.sqrt(3);
+export const ROW_HEIGHT = HEX_RADIUS * 1.5;
 export const HOVER_DEPTH = 4;
-const ROW_HEIGHT = HEX_RADIUS * 1.5;
 const HOVER_RADIUS = HEX_WIDTH * 1.5;
 
 // Pointy-top hexagons of an endless grid that fit inside the area, or with `partial` all that reach into it.
@@ -10,7 +10,8 @@ const HOVER_RADIUS = HEX_WIDTH * 1.5;
 // adding or removing others. The offset is where the area itself sits.
 export function hexCells(width, height, anchor = { x: 0, y: 0 }, offset = { x: 0, y: 0 }, partial = false) {
   const cells = [];
-  const slack = 0.001;
+  // Snapped windows have anchors between pixels, so cells may stick out by half a pixel.
+  const slack = 0.51;
   const size = HEX_RADIUS * 2;
   // How far a cell may stick out of the area.
   const overX = partial ? HEX_WIDTH - 2 * slack : 0;

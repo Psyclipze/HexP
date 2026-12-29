@@ -8,7 +8,8 @@ Currently: a frameless main window shaped as a honeycomb, with low opacity and a
 - Drag anywhere else to move the window.
 - The three corner cells at the top right minimize, maximize and close. A thin strip along their outer edges resizes instead.
 - The toolbox button to their left opens a separate hexagonal toolbox window. Click it again to focus the existing toolbox.
-- Secondary windows show a separator icon in the same position; it does not have an action yet.
+- Secondary windows show a separator icon in the same position. It detaches that window from its group and moves it away.
+- Release a dragged window next to another one, on any side, and its cells snap onto the other's grid. Joined windows move together from either one and share one blur. Grouping is still in progress: resizing, maximizing and minimizing affect one window only, and groups are not remembered after a restart.
 - Maximize fills the screen's work area as a full rectangle, with the cells cut off at the edges; the button then restores the earlier size. Dragging a maximized window also restores it, and dragging its edge resizes it from the maximized size.
 - Each window reopens with the position, size, cell layout and maximized state it last had. New windows get this by passing their own name to `applyHoneycomb`.
 
@@ -29,8 +30,9 @@ In VS Code, press F5 to launch. Closing the window ends the debug session. In a 
 
 ## Window appearance
 
-What has been tried, and why the window works this way, is in [documentation/tried-ideas.md](documentation/tried-ideas.md).
-The planned steps and test gates for snapping and grouping windows are in [documentation/window-grouping-roadmap.md](documentation/window-grouping-roadmap.md). Window grouping is not implemented yet.
+Requirements, solutions and their state are in [documentation/README.md](documentation/README.md).
+What has been tried, and why the window works this way, is in [documentation/tried-ideas.md](documentation/tried-ideas.md), with details in [documentation/experiments/](documentation/experiments/).
+The planned steps and test gates for snapping and grouping windows are in [documentation/window-grouping-roadmap.md](documentation/window-grouping-roadmap.md).
 
 - `ui/honeycomb.js` defines the cells (`HEX_WIDTH` sets their size); the window outline, blur and drawn lines all follow it.
 - `native/hex_blur.cpp` draws the Windows blur clipped to the cells. Its strength is set by Windows.

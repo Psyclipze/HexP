@@ -9,7 +9,7 @@ test("each window gets back its own position, size and grid", (t) => {
   const folder = mkdtempSync(path.join(tmpdir(), "hexp-"));
   t.after(() => rmSync(folder, { recursive: true }));
   const file = path.join(folder, "window-state.json");
-  const main = { area: { x: -500, y: 20, width: 640, height: 400 }, anchor: { x: -30, y: 7 }, maximized: false };
+  const main = { area: { x: -500, y: 20, width: 640, height: 400 }, anchor: { x: -30, y: 7.25 }, maximized: false };
   const other = { area: { x: 10, y: 10, width: 300, height: 200 }, anchor: { x: 0, y: 0 }, maximized: true };
 
   assert.equal(loadWindowState(file, "main", 200, 150), null);
