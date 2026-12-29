@@ -59,7 +59,7 @@ built. What has only been checked in part is listed
 | --- | --- | --- | --- |
 | Windows snap together on any side, at any position, without overlaps or holes | Search on the hex grid when a window is released | Done | [Snapping](./experiments/grouping.md#snapping) |
 | Joined windows move together | The dragged window shifts the others | Done (slight lag sometimes) | [Movement](./experiments/grouping.md#moving-together) |
-| A joined pair looks like one window | One shared blur drawn by the lowest window | Done, awaiting user confirmation | [Shared blur](./experiments/grouping.md#shared-blur) |
+| A joined pair looks like one window | One shared blur drawn by the lowest window | Done (confirmed by the user) | [Shared blur](./experiments/grouping.md#shared-blur) |
 | The separator detaches and moves the window away | Leaves the group, moves 96px, 2s without snapping | Done | [Separating](./experiments/grouping.md#separating) |
 | Closing closes only the clicked window | Main no longer closes the toolbox | Done | [Lifecycle](./experiments/grouping.md#closing-and-focus) |
 | Minimize/restore together | | Open | [Roadmap](./window-grouping-roadmap.md) |

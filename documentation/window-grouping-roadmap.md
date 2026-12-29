@@ -107,7 +107,7 @@ visible holes, stale blur or a transition blink.
 
 - [x] Derive outlines and blur from the same layout.
 - [x] One shared blur, so the join does not show in the background colour
-  *(awaiting user confirmation)*.
+  *(confirmed by the user)*.
 - [ ] Hover tilt continuous across the join.
 - [ ] No double-bright outline at the join (not measured).
 - [ ] Only exposed formation edges act as resize edges.

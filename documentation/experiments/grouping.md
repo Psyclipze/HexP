@@ -161,7 +161,8 @@ or minimizing the carrier, each remaining window blurs only itself, as expected.
 
 Not checked: activating the carrier with a real mouse click (only `focus()` was
 used), the lag with the extra work, and the older snapping measurements were not
-rerun as one set after this change. **The user has not yet confirmed the fix.**
+rerun as one set after this change. The user has confirmed that the blur is
+smooth from one window to the other.
 
 ## Separating
 
