@@ -52,14 +52,27 @@ stay put on screen.
 ## Close button in the corner cell
 
 **Works:** the page decides between pressing and resizing from the pointer position
-(`buttonAt` in `ui/renderer.js`, used by all three window buttons). Only a strip
+(`buttonAt` in `ui/renderer.js`, used by the window buttons). Only a strip
 along the sides with no neighbouring cell resizes. The hover colour is a class set
 by the page, because CSS `:hover` would include the resize strip.
+
+The toolbox and separator buttons use the same hit testing. When the leftmost
+button reaches the edge of a narrow window, its exposed left side also starts a
+left-edge resize.
 
 **Changed on request:**
 
 - Button one cell in from the corner, leaving the corner free for resizing.
 - A resize border all around the cell. Only the outside edges should resize.
+
+## Tile hover
+
+The tile paths share corner positions for the hover animation, so touching edges
+stay together. Outside corners remain fixed to keep the window shape and native
+blur aligned; the animation does not change hit areas. The individual outline
+paths use opacity on their group, so shared edges do not become brighter.
+Keep corner depths relative to the grid origin across layout redraws, including
+drag-start, or the tilt disappears when a drag begins.
 
 ## Maximizing
 

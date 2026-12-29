@@ -5,7 +5,7 @@ import { applyHoneycomb } from "./honeycomb-window.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-function createMainWindow() {
+function createWindow(name, defaultSize) {
   const window = new BrowserWindow({
     frame: false,
     transparent: true,
@@ -20,11 +20,29 @@ function createMainWindow() {
       contextIsolation: true,
     },
   });
-  applyHoneycomb(window, "main");
+  applyHoneycomb(window, name, defaultSize);
   window.once("ready-to-show", () => window.show());
-  window.loadFile(path.join(__dirname, "../ui/index.html")).catch((error) => {
-    console.error("Could not load main window:", error);
+  window.loadFile(path.join(__dirname, "../ui/index.html"), { query: { window: name } }).catch((error) => {
+    console.error(`Could not load ${name} window:`, error);
     if (!window.isDestroyed()) window.close();
+  });
+  return window;
+}
+
+function createMainWindow() {
+  const main = createWindow("main");
+  let toolbox = null;
+  main.webContents.ipc.on("open-toolbox", () => {
+    if (toolbox && !toolbox.isDestroyed()) {
+      if (toolbox.isMinimized()) toolbox.restore();
+      toolbox.focus();
+      return;
+    }
+    toolbox = createWindow("toolbox", { width: 400, height: 350 });
+    toolbox.once("closed", () => { toolbox = null; });
+  });
+  main.once("closed", () => {
+    if (toolbox && !toolbox.isDestroyed()) toolbox.close();
   });
 }
 

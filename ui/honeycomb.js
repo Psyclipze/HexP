@@ -1,7 +1,9 @@
 // Shared by the main process (window shape and blur) and the page (cell outlines), so they always line up.
 export const HEX_WIDTH = 40;
 export const HEX_RADIUS = HEX_WIDTH / Math.sqrt(3);
+export const HOVER_DEPTH = 4;
 const ROW_HEIGHT = HEX_RADIUS * 1.5;
+const HOVER_RADIUS = HEX_WIDTH * 1.5;
 
 // Pointy-top hexagons of an endless grid that fit inside the area, or with `partial` all that reach into it.
 // The anchor is where the grid starts, relative to the area, so resizing can keep existing cells still while
@@ -38,6 +40,33 @@ export function hexCorners({ x, y }) {
   const w = HEX_WIDTH / 2;
   const r = HEX_RADIUS;
   return [[x, y - r], [x + w, y - r / 2], [x + w, y + r / 2], [x, y + r], [x - w, y + r / 2], [x - w, y - r / 2]];
+}
+
+// Adjacent tiles share the same corner objects, including at a three-tile junction.
+export function hexMesh(cells) {
+  const corners = new Map();
+  const tiles = cells.map((cell) => {
+    const tile = { cell, corners: [] };
+    tile.corners = hexCorners(cell).map(([x, y]) => {
+      const key = `${x.toFixed(3)},${y.toFixed(3)}`;
+      if (!corners.has(key)) corners.set(key, { x, y, tiles: [] });
+      const corner = corners.get(key);
+      corner.tiles.push(tile);
+      return corner;
+    });
+    return tile;
+  });
+  return { tiles, corners: [...corners.values()] };
+}
+
+export function hexHoverDepth(corner, point) {
+  // The outside corners must stay aligned with the window shape and blur.
+  if (corner.tiles.length < 3) return 0;
+  const dx = corner.x - point.x;
+  const dy = corner.y - point.y;
+  if (Math.abs(dx) >= HOVER_RADIUS || Math.abs(dy) >= HOVER_RADIUS) return 0;
+  const distance = Math.hypot(dx, dy);
+  return distance < HOVER_RADIUS ? HOVER_DEPTH * (1 + Math.cos(Math.PI * distance / HOVER_RADIUS)) / 2 : 0;
 }
 
 // One-pixel-high rectangles covering the union of the cells, with a pixel to spare on either side

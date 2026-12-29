@@ -7,6 +7,8 @@ Currently: a frameless main window shaped as a honeycomb, with low opacity and a
 - Drag a side or corner of the honeycomb to resize: the cells keep their size and more or fewer of them are shown.
 - Drag anywhere else to move the window.
 - The three corner cells at the top right minimize, maximize and close. A thin strip along their outer edges resizes instead.
+- The toolbox button to their left opens a separate hexagonal toolbox window. Click it again to focus the existing toolbox.
+- Secondary windows show a separator icon in the same position; it does not have an action yet.
 - Maximize fills the screen's work area as a full rectangle, with the cells cut off at the edges; the button then restores the earlier size. Dragging a maximized window also restores it, and dragging its edge resizes it from the maximized size.
 - Each window reopens with the position, size, cell layout and maximized state it last had. New windows get this by passing their own name to `applyHoneycomb`.
 

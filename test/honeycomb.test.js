@@ -1,6 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexShape } from "../ui/honeycomb.js";
+import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, HOVER_DEPTH, hexCells, hexHoverDepth, hexMesh, hexShape } from "../ui/honeycomb.js";
+
+test("tile corners are shared with touching neighbours but not distant tiles", () => {
+  const cells = hexCells(240, 180);
+  const { tiles, corners } = hexMesh(cells);
+  assert.equal(tiles.length, cells.length);
+  const shared = corners.find((corner) => corner.tiles.length === 3);
+  assert.ok(shared, "expected a three-tile junction");
+  assert.ok(shared.tiles.every((tile) => tile.corners.includes(shared)));
+  assert.ok(tiles.some((tile) => !tile.corners.includes(shared)));
+  assert.ok(corners.some((corner) => corner.tiles.length === 1), "expected an outside corner");
+});
+
+test("shared corners stay connected with a shifted grid", () => {
+  const cells = hexCells(240, 180, { x: 13, y: 29 }, { x: 71, y: 53 });
+  const { corners } = hexMesh(cells);
+  assert.ok(corners.some((corner) => corner.tiles.length === 3));
+  assert.ok(corners.every((corner) => corner.tiles.length <= 3));
+});
+
+test("hover presses shared corners locally while keeping the outside silhouette fixed", () => {
+  const { corners } = hexMesh(hexCells(240, 180));
+  const shared = corners.find((corner) => corner.tiles.length === 3);
+  const boundary = corners.find((corner) => corner.tiles.length < 3);
+  assert.equal(hexHoverDepth(shared, shared), HOVER_DEPTH);
+  const nearby = hexHoverDepth(shared, { x: shared.x + HEX_WIDTH / 2, y: shared.y });
+  assert.ok(nearby > 0 && nearby < HOVER_DEPTH);
+  assert.equal(hexHoverDepth(shared, { x: shared.x + HEX_WIDTH * 2, y: shared.y }), 0);
+  assert.equal(hexHoverDepth(boundary, boundary), 0);
+});
 
 test("a maximized honeycomb covers the rectangle, with a whole cell in the top-right corner", () => {
   for (const [width, height] of [[1920, 1040], [3440, 1392], [215, 160]]) {

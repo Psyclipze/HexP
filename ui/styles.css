@@ -21,11 +21,24 @@ body {
   height: 100%;
 }
 
-#honeycomb-lines {
+#honeycomb-cells {
   /* The tint is on the cells themselves, since the window is much larger than the honeycomb. */
   fill: var(--window-tint);
-  stroke: rgba(255, 255, 255, 0.22);
+}
+
+#honeycomb-lines {
+  fill: none;
+  stroke: #fff;
+  opacity: 0.22;
   stroke-width: 1;
+}
+
+#honeycomb-highlight {
+  fill: rgba(255, 255, 255, 0.14);
+}
+
+#honeycomb-highlight.close {
+  fill: rgba(196, 43, 28, 0.14);
 }
 
 .window-button {
@@ -36,15 +49,6 @@ body {
   background: transparent;
   /* Otherwise the button's own cursor would hide the resize cursor on its border. */
   cursor: inherit;
-}
-
-/* Set by the page rather than :hover, which would include the resize border. */
-.window-button.hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-#close-button.hover {
-  background: #c42b1c;
 }
 
 #window-icons {

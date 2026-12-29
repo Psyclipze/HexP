@@ -2,12 +2,6 @@
 
 ## Todo
 
-- [ ] Implement modular window builder functionality
-    - [ ] Implement content tool
-    - [ ] Implement window buttons as a tool
-    - [ ] Implement a title tile
-    - [ ] Implement placeholder tiles
-- [ ] Add toolbox window with tool selection to add to other windows
 - [ ] Implement option for hexagon orientation (in general tools should also have alternative orientation)
 - [ ] Add url tool
 - [ ] Add navigation tool
@@ -15,6 +9,14 @@
 - [ ] Add bookmark tool
 
 ## In Progress
+
+- [ ] Implement modular window builder functionality
+    - [x] Implement tiles separately and not as one svg
+    - [ ] Add toolbox window with tool selection to add to other windows
+    - [ ] Implement content tool and add it to toolbox
+    - [ ] Implement window buttons as a tool and add it to toolbox
+    - [ ] Implement a title tile and add it to toolbox
+    - [ ] Implement placeholder tiles and add it to toolbox
 
 ## In Testing
 

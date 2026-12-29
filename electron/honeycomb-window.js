@@ -15,14 +15,14 @@ const MIN_HEIGHT = 150;
 // The window itself always covers the screen's work area, because changing a see-through window's
 // bounds flickers. Only the honeycomb inside it moves and resizes; the rest is invisible and click-through.
 // The name is what the window's position and size are remembered under.
-export function applyHoneycomb(window, name) {
+export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH, height: START_HEIGHT }) {
   const handle = window.getNativeWindowHandle();
   const { webContents } = window;
   const stateFile = path.join(app.getPath("userData"), "window-state.json");
   const saved = loadWindowState(stateFile, name, MIN_WIDTH, MIN_HEIGHT);
   // The honeycomb's rectangle in screen coordinates.
   let area = placeArea(saved?.area, screen.getAllDisplays().map((display) => display.workArea),
-    screen.getPrimaryDisplay().workArea, { width: START_WIDTH, height: START_HEIGHT });
+    screen.getPrimaryDisplay().workArea, defaultSize);
   let anchor = saved?.anchor ?? { x: 0, y: 0 };
   // The area and anchor to go back to, while maximized.
   let restore = null;

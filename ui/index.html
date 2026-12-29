@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <svg id="honeycomb" aria-hidden="true"><path id="honeycomb-lines"></path></svg>
+  <svg id="honeycomb" aria-hidden="true"><g id="honeycomb-cells"></g><path id="honeycomb-highlight"></path><g id="honeycomb-lines"></g></svg>
   <svg id="window-icons" aria-hidden="true">
     <!-- 1: glitch -->
     <symbol id="close-1" viewBox="0 0 24 24">
@@ -114,8 +114,45 @@
     <symbol id="restore-6" viewBox="0 0 24 24">
       <path fill="url(#close-6-fill)" fill-rule="evenodd" d="M8 3h16l-3 3v10h-4v-2h2V5H10v2H8zM0 24l3-4V8h13v13H4zM5 10v9h9v-9z"/>
     </symbol>
+
+    <!-- Additional tools in the current circuit style. -->
+    <symbol id="options-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M10 2h4l.4 2 1.6.7 1.7-1.1 2.8 2.8-1.1 1.7.7 1.6 2 .4v4l-2 .4-.7 1.6 1.1 1.7-2.8 2.8-1.7-1.1-1.6.7-.4 2h-4l-.4-2-1.6-.7-1.7 1.1-2.8-2.8 1.1-1.7-.7-1.6-2-.4v-4l2-.4.7-1.6-1.1-1.7 2.8-2.8 1.7 1.1 1.6-.7z"/>
+      <path class="circuit" d="M12 8.5l3 1.75v3.5L12 15.5l-3-1.75v-3.5z"/>
+      <path class="core" d="M11 11h2v2h-2zM11 1h2v2h-2zM21 11h2v2h-2zM11 21h2v2h-2zM1 11h2v2H1z"/>
+    </symbol>
+    <symbol id="back-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M3 12l6-6M3 12l6 6M3 12h17M20 12V8"/>
+      <path class="core" d="M1.5 10.5h3v3h-3zM7.5 4.5h3v3h-3zM7.5 16.5h3v3h-3zM18.5 10.5h3v3h-3z"/>
+    </symbol>
+    <symbol id="forward-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M21 12l-6-6M21 12l-6 6M21 12H4M4 12V8"/>
+      <path class="core" d="M19.5 10.5h3v3h-3zM13.5 4.5h3v3h-3zM13.5 16.5h3v3h-3zM2.5 10.5h3v3h-3z"/>
+    </symbol>
+    <symbol id="refresh-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M5 11V8l4-4h6l3 3M14 7h4V3M19 13v3l-4 4H9l-3-3M10 17H6v4"/>
+      <path class="core" d="M3.5 9.5h3v3h-3zM16.5 5.5h3v3h-3zM17.5 11.5h3v3h-3zM4.5 15.5h3v3h-3z"/>
+    </symbol>
+    <symbol id="toolbox-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M8 7V4h8v3M3 8h18v11H3zM3 13h7m4 0h7M12 15v4"/>
+      <path class="core" d="M1.5 6.5h3v3h-3zM19.5 6.5h3v3h-3zM1.5 17.5h3v3h-3zM19.5 17.5h3v3h-3zM10.5 11.5h3v3h-3z"/>
+    </symbol>
+    <symbol id="search-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M8 3h5l4 4v5l-4 4H8l-4-4V7zM15 15l5 5M18 20h3v-3"/>
+      <path class="core" d="M6.5 1.5h3v3h-3zM15.5 5.5h3v3h-3zM2.5 10.5h3v3h-3zM11.5 14.5h3v3h-3zM18.5 18.5h3v3h-3z"/>
+    </symbol>
+    <symbol id="separator-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M12 3v18M3 8h5M3 16h5M16 8h5M16 16h5"/>
+      <path class="core" d="M10.5 1.5h3v3h-3zM10.5 19.5h3v3h-3zM1.5 6.5h3v3h-3zM1.5 14.5h3v3h-3zM19.5 6.5h3v3h-3zM19.5 14.5h3v3h-3z"/>
+    </symbol>
   </svg>
   <!-- The icons are chosen by ICON_STYLE in renderer.js. -->
+  <button id="toolbox-button" class="window-button" type="button" aria-label="Toolbox" title="Toolbox" hidden>
+    <svg class="window-icon" aria-hidden="true"><use href="#toolbox-5"></use></svg>
+  </button>
+  <button id="separator-button" class="window-button" type="button" aria-label="Separator" title="Separator" aria-disabled="true" tabindex="-1" hidden>
+    <svg class="window-icon" aria-hidden="true"><use href="#separator-5"></use></svg>
+  </button>
   <button id="minimize-button" class="window-button" type="button" aria-label="Minimize" title="Minimize">
     <svg class="window-icon" aria-hidden="true"><use></use></svg>
   </button>
