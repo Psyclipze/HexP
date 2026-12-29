@@ -30,6 +30,7 @@ In VS Code, press F5 to launch. Closing the window ends the debug session. In a 
 ## Window appearance
 
 What has been tried, and why the window works this way, is in [documentation/tried-ideas.md](documentation/tried-ideas.md).
+The planned steps and test gates for snapping and grouping windows are in [documentation/window-grouping-roadmap.md](documentation/window-grouping-roadmap.md). Window grouping is not implemented yet.
 
 - `ui/honeycomb.js` defines the cells (`HEX_WIDTH` sets their size); the window outline, blur and drawn lines all follow it.
 - `native/hex_blur.cpp` draws the Windows blur clipped to the cells. Its strength is set by Windows.

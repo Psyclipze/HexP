@@ -2,6 +2,7 @@
 
 ## Todo
 
+- [ ] Implement window snapping and grouping ([roadmap](documentation/window-grouping-roadmap.md))
 - [ ] Implement option for hexagon orientation (in general tools should also have alternative orientation)
 - [ ] Add url tool
 - [ ] Add navigation tool

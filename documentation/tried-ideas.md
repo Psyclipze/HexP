@@ -49,6 +49,18 @@ window while dragging and the honeycomb at rest.
 is not ahead of the outlines. Resizing moves the grid's anchor so existing cells
 stay put on screen.
 
+## Grouping windows (planned)
+
+No window-grouping approach has been implemented or verified yet. The working
+and failed techniques above were tested for individual windows; they do not
+prove that multiple windows can be joined without seams, flicker or input
+problems.
+
+The [grouping roadmap](./window-grouping-roadmap.md) starts with a prototype
+comparing a shared native host with coordinated separate windows. Test their
+blur, shapes, hit areas and transitions before choosing one. Add actual trial
+results and non-obvious fixes here as the work progresses.
+
 ## Close button in the corner cell
 
 **Works:** the page decides between pressing and resizing from the pointer position
