@@ -1,6 +1,7 @@
 # HexP
 
-A web browser built with Electron and Chromium.
+A framework in development for assembling hexagonal windows and apps with
+Electron. A browser is one planned use.
 
 Currently: a frameless main window shaped as a honeycomb, with low opacity and a blurred background behind the cells.
 
@@ -33,7 +34,9 @@ In VS Code, press F5 to launch. Closing the window ends the debug session. In a 
 
 Requirements, solutions and their state are in [documentation/README.md](documentation/README.md).
 What has been tried, and why the window works this way, is in [documentation/tried-ideas.md](documentation/tried-ideas.md), with details in [documentation/experiments/](documentation/experiments/).
-The planned steps and test gates for snapping and grouping windows are in [documentation/window-grouping-roadmap.md](documentation/window-grouping-roadmap.md).
+The chosen future direction is a shared host for attached modules and separate
+hosts for detached modules. It is not implemented yet; the steps and test gates
+are in [documentation/hybrid-hosting-roadmap.md](documentation/hybrid-hosting-roadmap.md).
 
 - `ui/honeycomb.js` defines the cells (`HEX_WIDTH` sets their size); the window outline, blur and drawn lines all follow it.
 - `native/hex_blur.cpp` draws the Windows blur clipped to the cells. Its strength is set by Windows.

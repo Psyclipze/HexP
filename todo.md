@@ -10,7 +10,7 @@
 
 ## In Progress
 
-- [ ] Implement window snapping and grouping ([roadmap](documentation/window-grouping-roadmap.md))
+- [ ] Prototype and implement hybrid module hosting ([roadmap](documentation/hybrid-hosting-roadmap.md))
 - [ ] Implement modular window builder functionality
     - [x] Implement tiles separately and not as one svg
     - [ ] Add toolbox window with tool selection to add to other windows

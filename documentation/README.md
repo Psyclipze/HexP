@@ -7,7 +7,8 @@ What the project has to do, how it does it, and where the details are.
 | This page | Each requirement, its solution and its state. |
 | [tried-ideas.md](./tried-ideas.md) | Short list of what failed and what works. Read before changing the window. |
 | [experiments/](./experiments/) | The detailed record: experiments, measurements, causes and dead ends. |
-| [window-grouping-roadmap.md](./window-grouping-roadmap.md) | Grouping stages with checkboxes. |
+| [project.md](./project.md) | Project idea, chosen hybrid direction and browser reference. |
+| [hybrid-hosting-roadmap.md](./hybrid-hosting-roadmap.md) | Hybrid hosting stages and verification gates. |
 | [frameworks.md](./frameworks.md) | What has to be installed, and why. |
 | [../todo.md](../todo.md) | What comes next. |
 
@@ -16,6 +17,21 @@ What the project has to do, how it does it, and where the details are.
 State: **Done** works as required, **Partly** has known gaps, **Open** is not
 built. What has only been checked in part is listed
 [further down](#not-verified).
+
+The tables describe the **current separate-window implementation**, not the
+chosen hybrid design. Attached modules sharing one host and detached modules
+having their own host are planned and unverified; see the
+[hybrid roadmap](./hybrid-hosting-roadmap.md).
+
+### Planned hybrid hosting
+
+| Requirement | Planned solution | State |
+| --- | --- | --- |
+| Attached modules behave as one window | One native host per attached formation | Open (not prototyped) |
+| Detached modules can be independent windows | A separate native host for a detached module | Open (not prototyped) |
+| Modules retain identity and contents across attach/detach | Host-independent module and formation model | Open (live-state preservation unverified) |
+| Related modules can communicate, including when detached | Group restriction or explicit configuration; decide after the prototype | Open (undecided) |
+| Browser functionality and untrusted content | Use Zenigma as a reference; review security and evaluate embedding | Open (not audited or implemented in HexP) |
 
 ### Window appearance
 
@@ -82,7 +98,8 @@ built. What has only been checked in part is listed
 
 ## Keeping this up to date
 
-- A requirement or its state changes: edit the tables above.
+- A requirement or its state changes: edit the tables above and the
+  [hybrid roadmap](./hybrid-hosting-roadmap.md).
 - An approach fails or a fix is not obvious: add a line to
   [tried-ideas.md](./tried-ideas.md) and the details to the matching document in
   [experiments/](./experiments/).

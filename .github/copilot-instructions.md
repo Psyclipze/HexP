@@ -5,4 +5,4 @@ When an approach fails or a non-obvious fix is found, add it there briefly, and 
 in the matching file in `documentation/experiments/`.
 
 `documentation/README.md` lists each requirement with its solution and state. Update it, and the checkboxes in
-`documentation/window-grouping-roadmap.md`, when that changes. Only mark as done what has been verified.
+`documentation/hybrid-hosting-roadmap.md`, when that changes. Only mark as done what has been verified.

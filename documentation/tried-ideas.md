@@ -66,8 +66,11 @@ stay put on screen.
 
 Details: [experiments/grouping.md](./experiments/grouping.md).
 
-Each member is its own window covering the work area; a group moves their
-honeycombs together. A shared native host has not been tried.
+The current implementation uses one window per member, each covering the work
+area; a group moves their honeycombs together. A shared native host has not
+been tried. The chosen future direction is hybrid hosting; see the
+[roadmap](./hybrid-hosting-roadmap.md). Results below are for separate windows,
+not proof that the hybrid design works.
 
 **Works:**
 

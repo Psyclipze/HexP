@@ -1,8 +1,9 @@
 # Grouping windows
 
 Experiments for snapping, moving together, the shared blur and separating. The
-plan and its checkboxes are in the
-[roadmap](../window-grouping-roadmap.md).
+new hybrid plan and its checkboxes are in the
+[roadmap](../hybrid-hosting-roadmap.md). The experiments below describe the
+current separate-window implementation, not a verified shared-host prototype.
 
 Code: [`electron/main.js`](../../electron/main.js),
 [`electron/window-group.js`](../../electron/window-group.js),
