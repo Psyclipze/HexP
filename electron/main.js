@@ -14,13 +14,17 @@ import {
   restoreForDrag,
 } from "./formation.js";
 import { savedModule, saveHosts, startingModules } from "./host-state.js";
-import { findHexSnap, resizeLayout, screenToGrid, shiftLayout } from "./window-group.js";
+import { findHexSnap, resizeLayout, screenToGrid, shiftLayout } from "./hex-grid.js";
 import { createModuleModel } from "./module-model.js";
 import { applyPreview } from "./window-preview.js";
 
 const require = createRequire(import.meta.url);
 const native = require("../build/Release/hex_blur.node");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Detached hosts lie on top of each other, so Chromium must not stop painting one while another is dragged.
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+
 const LEAD = "main";
 const TOOLBOX = "toolbox";
 const MAIN_HOST = "host-main";
@@ -167,6 +171,7 @@ function setupHost(modules, id, options = {}) {
     frame: false,
     transparent: true,
     resizable: false,
+    maximizable: false,
     hasShadow: false,
     backgroundColor: "#00000000",
     title: "HexP",
@@ -253,7 +258,7 @@ function setupHost(modules, id, options = {}) {
     window.webContents.send("honeycomb-layout", layout);
   }
 
-  window.loadFile(path.join(__dirname, "..", "ui", "index.html"), { query: { window: "host" } }).catch((error) => {
+  window.loadFile(path.join(__dirname, "..", "ui", "index.html")).catch((error) => {
     console.error(`Could not load host ${id}:`, error);
     loadFailed = true;
     readyReject(error);

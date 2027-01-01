@@ -5,7 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import {
   getSavedGroupForMember,
-  getSavedMembersToReopen,
   loadGroupState,
   loadWindowState,
   placeArea,
@@ -99,7 +98,7 @@ test("saved group members retain layout and invalid layouts are rejected", (t) =
   assert.deepEqual(loadGroupState(file), []);
 });
 
-test("saved groups replay only missing members and reject malformed layouts", () => {
+test("a saved group is found by any of its members and malformed layouts are rejected", () => {
   const layout = {
     area: { x: 10, y: 20, width: 400, height: 350 },
     anchor: { x: 0, y: 0 },
@@ -115,8 +114,6 @@ test("saved groups replay only missing members and reject malformed layouts", ()
 
   assert.equal(getSavedGroupForMember(groups, "toolbox"), groups[0]);
   assert.equal(getSavedGroupForMember(groups, "missing"), null);
-  assert.deepEqual(getSavedMembersToReopen(groups[0], ["main"]), [groups[0].members[1]]);
-  assert.deepEqual(getSavedMembersToReopen(groups[0], ["main", "toolbox"]), []);
   assert.equal(validMemberLayout(layout), true);
   assert.equal(validMemberLayout({ area: { x: 0, y: 0, width: 0, height: 350 }, anchor: { x: 0, y: 0 }, maximized: false }), false);
 });

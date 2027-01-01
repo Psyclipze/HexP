@@ -1,7 +1,7 @@
 # Window shape, moving, resizing and maximizing
 
 Code: [`ui/honeycomb.js`](../../ui/honeycomb.js),
-[`electron/honeycomb-window.js`](../../electron/honeycomb-window.js),
+[`electron/main.js`](../../electron/main.js),
 [`ui/renderer.js`](../../ui/renderer.js).
 
 ## Grid

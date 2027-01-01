@@ -26,7 +26,7 @@ class Element {
   remove() { this.removed = true; }
 }
 
-test("a shared host draws its modules as one surface with their own buttons", async () => {
+test("a shared window draws its modules as one surface with their own buttons", async () => {
   const saved = {
     document: globalThis.document,
     window: globalThis.window,
@@ -64,7 +64,6 @@ test("a shared host draws its modules as one surface with their own buttons", as
   globalThis.requestAnimationFrame = (callback) => frames.push(callback);
   globalThis.cancelAnimationFrame = () => {};
   globalThis.window = {
-    location: { search: "?window=host" },
     electronAPI: {
       onLayout: (callback) => { onLayout = callback; },
       getLayout: async () => ({ modules: [main, toolbox] }),
@@ -90,7 +89,7 @@ test("a shared host draws its modules as one surface with their own buttons", as
   const edgeNames = ({ edges }) => Object.keys(edges).filter((edge) => edges[edge]);
 
   try {
-    await import("../ui/renderer.js?host");
+    await import("../ui/renderer.js?two-modules");
     await Promise.resolve();
     const cells = [main, toolbox].flatMap(({ width, height, anchor, offset }) =>
       hexCells(width, height, anchor, offset));
@@ -146,23 +145,27 @@ test("window buttons and hover tilt work during layout changes", async () => {
   };
   const elements = new Map();
   const body = new Element();
-  let layout = { width: 320, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 20, y: 30 }, maximized: false };
+  let layout = {
+    id: "main", width: 320, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 20, y: 30 }, maximized: false,
+  };
   let onLayout;
   let started = 0;
   let startedEdges;
   let moved = 0;
   let ended = 0;
   let toolboxOpened = 0;
-  let separateOpened = 0;
+  let joinedBack = 0;
   let frameId = 0;
   let time = 0;
   const frames = new Map();
+  const draw = () => onLayout({ modules: [layout] });
   globalThis.document = {
     body,
     getElementById(id) {
       if (!elements.has(id)) elements.set(id, new Element());
       return elements.get(id);
     },
+    createElement: () => new Element(),
     createElementNS: () => new Element(),
     createDocumentFragment: () => new Element(),
   };
@@ -172,20 +175,19 @@ test("window buttons and hover tilt work during layout changes", async () => {
   };
   globalThis.cancelAnimationFrame = (id) => frames.delete(id);
   globalThis.window = {
-    location: { search: "?window=main" },
     electronAPI: {
       onLayout: (callback) => { onLayout = callback; },
-      getLayout: async () => layout,
+      getLayout: async () => ({ modules: [layout] }),
       drawn() {},
-      startDrag(edges) { started++; startedEdges = edges; onLayout(layout); },
+      startDrag(edges) { started++; startedEdges = edges; draw(); },
       moveDrag() {
         moved++;
         layout = { ...layout, offset: { x: layout.offset.x + 10, y: layout.offset.y + 10 } };
-        onLayout(layout);
+        draw();
       },
-      endDrag() { ended++; onLayout(layout); },
+      endDrag() { ended++; draw(); },
       openToolbox() { toolboxOpened++; },
-      separateWindow() { separateOpened++; },
+      joinModule() { joinedBack++; },
     },
   };
   const flush = () => {
@@ -200,17 +202,17 @@ test("window buttons and hover tilt work during layout changes", async () => {
   const paths = () => elements.get("honeycomb-cells").children.map((path) => path.getAttribute("d"));
   const points = (path) => path.slice(1, -1).split("L").map((pair) => pair.split(",").map(Number));
   const pointer = (name, x, y) => body.listeners[name]({ clientX: x, clientY: y, button: 0, pointerId: 1 });
+  const windowButtons = () => body.children.filter((element) => element.listeners.click && !element.removed);
+  const left = (button) => parseFloat(button.style.left);
+  const middle = (button) => parseFloat(button.style.top) + HEX_RADIUS;
 
   try {
-    await import("../ui/renderer.js");
+    await import("../ui/renderer.js?one-module");
+    await Promise.resolve();
     flush();
-    const toolbox = elements.get("toolbox-button");
-    const separator = elements.get("separator-button");
-    const minimize = elements.get("minimize-button");
-    assert.equal(toolbox.hidden, false);
-    assert.equal(separator.hidden, true);
-    assert.equal(parseFloat(minimize.style.left) - parseFloat(toolbox.style.left), 40);
-    pointer("pointerdown", parseFloat(toolbox.style.left) + 20, parseFloat(toolbox.style.top) + HEX_RADIUS);
+    const [toolbox, minimize] = windowButtons();
+    assert.equal(left(minimize) - left(toolbox), 40);
+    pointer("pointerdown", left(toolbox) + 20, middle(toolbox));
     assert.equal(started, 0, "toolbox button started a drag");
     toolbox.listeners.click();
     assert.equal(toolboxOpened, 1);
@@ -242,7 +244,7 @@ test("window buttons and hover tilt work during layout changes", async () => {
     assert.deepEqual(paths(), beforeRelease, "drag-end redraw lost the tilt");
 
     layout = { ...layout, width: 200 };
-    onLayout(layout);
+    draw();
     const resizedMesh = hexMesh(hexCells(layout.width, layout.height, layout.anchor, layout.offset));
     const resizedPaths = paths();
     for (const corner of resizedMesh.corners.filter((entry) => entry.tiles.length < 3)) {
@@ -262,62 +264,35 @@ test("window buttons and hover tilt work during layout changes", async () => {
       }
     }
     layout = { ...layout, anchor: { x: 1, y: 0 } };
-    onLayout(layout);
-    pointer("pointerdown", parseFloat(toolbox.style.left) + 2, parseFloat(toolbox.style.top) + HEX_RADIUS);
+    draw();
+    pointer("pointerdown", left(toolbox) + 2, middle(toolbox));
     assert.equal(started, 2);
     assert.equal(startedEdges.left, true, "toolbox's exposed left side must resize the window");
-
-    body.listeners.lostpointercapture();
-    frames.clear();
-    elements.clear();
-    body.listeners = {};
-    layout = { width: 200, height: 240, anchor: { x: 1, y: 0 }, offset: { x: 20, y: 30 }, maximized: false };
-    window.location.search = "?window=toolbox";
-    await import("../ui/renderer.js?toolbox");
-    flush();
-    const secondaryToolbox = elements.get("toolbox-button");
-    const secondarySeparator = elements.get("separator-button");
-    const secondaryMinimize = elements.get("minimize-button");
-    assert.equal(secondaryToolbox.hidden, true);
-    assert.equal(secondarySeparator.hidden, false);
-    assert.equal(parseFloat(secondaryMinimize.style.left) - parseFloat(secondarySeparator.style.left), 40);
-    assert.equal(typeof secondarySeparator.listeners.click, "function", "separator must activate");
-    secondarySeparator.listeners.click();
-    assert.equal(separateOpened, 1);
-    pointer("pointerdown", parseFloat(secondarySeparator.style.left) + 20,
-      parseFloat(secondarySeparator.style.top) + HEX_RADIUS);
-    assert.equal(started, 2, "separator placeholder started a drag");
-    pointer("pointerdown", parseFloat(secondarySeparator.style.left) + 2,
-      parseFloat(secondarySeparator.style.top) + HEX_RADIUS);
-    assert.equal(started, 3);
-    assert.equal(startedEdges.left, true, "separator's exposed left side must resize the window");
-
-    body.listeners.lostpointercapture();
-    frames.clear();
-    elements.clear();
-    body.listeners = {};
-    window.location.search = "?window=another-window";
-    await import("../ui/renderer.js?another-window");
-    flush();
-    assert.equal(elements.get("toolbox-button").hidden, true);
-    assert.equal(elements.get("separator-button").hidden, false);
-
-    // Another window of the group along the right side makes that side the join.
-    const joined = hexCells(200, 240, { x: 0, y: 0 }, { x: 230, y: 30 });
-    onLayout({ width: 200, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 30, y: 30 }, maximized: false,
-      neighbours: joined });
-    pointer("pointerdown", 222, 150);
-    assert.equal(Object.values(startedEdges).some(Boolean), false, "the join resized");
-    body.listeners.lostpointercapture();
-    pointer("pointerdown", 34, 150);
-    assert.equal(startedEdges.left, true, "the outer side no longer resizes");
     body.listeners.lostpointercapture();
 
-    // Maximized, the page leaves the other window's cells free.
-    onLayout({ width: 400, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 30, y: 30 }, maximized: true,
-      neighbours: joined });
-    assert.equal(paths().length, hexCells(400, 240, { x: 0, y: 0 }, { x: 30, y: 30 }, true)
-      .filter((cell) => !joined.some((other) => Math.hypot(other.x - cell.x, other.y - cell.y) < 1)).length);
+    // A detached toolbox has a Join button where the main window has its toolbox button.
+    layout = { ...layout, id: "toolbox", detached: true };
+    draw();
+    const [join] = windowButtons();
+    assert.equal(join.title, "Join");
+    join.listeners.click();
+    assert.equal(joinedBack, 1);
+    pointer("pointerdown", left(join) + 20, middle(join));
+    assert.equal(started, 2, "Join button started a drag");
+    pointer("pointerdown", left(join) + 2, middle(join));
+    assert.equal(startedEdges.left, true, "Join button's exposed left side must resize the window");
+    body.listeners.lostpointercapture();
+
+    // Maximized, a module leaves the other module's cells free.
+    const main = { id: "main", width: 400, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 30, y: 30 },
+      maximized: true };
+    const other = { id: "toolbox", width: 200, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 230, y: 30 },
+      maximized: false };
+    onLayout({ modules: [main, other] });
+    const taken = hexCells(other.width, other.height, other.anchor, other.offset);
+    const free = hexCells(main.width, main.height, main.anchor, main.offset, true)
+      .filter((cell) => !taken.some((own) => Math.hypot(own.x - cell.x, own.y - cell.y) < 1));
+    assert.equal(paths().length, free.length + taken.length);
   } finally {
     Object.assign(globalThis, saved);
   }

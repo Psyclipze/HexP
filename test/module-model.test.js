@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createModuleModel } from "../electron/module-model.js";
-import { gridToScreen } from "../electron/window-group.js";
+import { gridToScreen } from "../electron/hex-grid.js";
 
 const layout = { area: { x: 10, y: 20, width: 400, height: 320 }, anchor: { x: 0.25, y: -0.5 } };
 const setup = () => {

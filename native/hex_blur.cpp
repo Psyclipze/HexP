@@ -3,7 +3,6 @@
 #include <unknwn.h>
 #include <windows.h>
 #include <dwmapi.h>
-#include <commctrl.h>
 #include <d2d1.h>
 #include <DispatcherQueue.h>
 #include <windows.graphics.interop.h>
@@ -15,7 +14,6 @@
 #include <winrt/Windows.UI.Composition.Desktop.h>
 #include <node_api.h>
 #include <map>
-#include <vector>
 
 namespace composition = winrt::Windows::UI::Composition;
 namespace desktop = ABI::Windows::UI::Composition::Desktop;
@@ -94,34 +92,6 @@ void setPolygons(HWND hwnd, const float* points, size_t count, size_t sides) {
 
   composition::CompositionPath path(geometry.as<winrt::Windows::Graphics::IGeometrySource2D>());
   backdropFor(hwnd).visual.Clip(compositor.CreateGeometricClip(compositor.CreatePathGeometry(path)));
-}
-
-// The windows that each hooked window has to stay under.
-std::map<HWND, std::vector<HWND>> above;
-
-// Reorders while Windows is still raising the window, so it is never shown on top of the others.
-LRESULT CALLBACK keepBelowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
-  if (message == WM_WINDOWPOSCHANGING) {
-    auto position = reinterpret_cast<WINDOWPOS*>(lParam);
-    auto found = above.find(hwnd);
-    if (found != above.end() && !(position->flags & SWP_NOZORDER) && !IsIconic(hwnd)) {
-      for (HWND other : found->second) {
-        SetWindowPos(other, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-      }
-      // The one raised first is now the lowest of them.
-      position->hwndInsertAfter = found->second.front();
-    }
-  }
-  return DefSubclassProc(hwnd, message, wParam, lParam);
-}
-
-void keepBelow(HWND hwnd, std::vector<HWND> others) {
-  if (others.empty()) {
-    if (above.erase(hwnd)) RemoveWindowSubclass(hwnd, keepBelowProc, 0);
-    return;
-  }
-  if (!SetWindowSubclass(hwnd, keepBelowProc, 0, 0)) winrt::throw_last_error();
-  above[hwnd] = std::move(others);
 }
 
 // Makes Windows ask the window for its taskbar and Alt+Tab pictures instead of copying the whole window.
@@ -229,37 +199,11 @@ napi_value Update(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
-// keepBelow(handle: Buffer, others: Buffer[]), an empty list lets the window be raised normally again.
-napi_value KeepBelow(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value argv[2];
-  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-  uint32_t length = 0;
-  HWND hwnd = argc == 2 ? windowHandle(env, argv[0]) : nullptr;
-  if (!hwnd || napi_get_array_length(env, argv[1], &length) != napi_ok) {
-    napi_throw_type_error(env, nullptr, "Expected a window handle and an array of window handles");
-    return nullptr;
-  }
-  std::vector<HWND> others;
-  for (uint32_t index = 0; index < length; index++) {
-    napi_value item;
-    napi_get_element(env, argv[1], index, &item);
-    if (HWND other = windowHandle(env, item)) others.push_back(other);
-  }
-  try {
-    keepBelow(hwnd, std::move(others));
-  } catch (const winrt::hresult_error& error) {
-    napi_throw_error(env, nullptr, winrt::to_string(error.message()).c_str());
-  }
-  return nullptr;
-}
-
 // remove(handle: Buffer)
 napi_value Remove(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value argv[1];
   napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-  if (argc == 1) above.erase(windowHandle(env, argv[0]));
   auto found = backdrops.find(argc == 1 ? windowHandle(env, argv[0]) : nullptr);
   if (found != backdrops.end()) {
     found->second.target.Close();
@@ -277,8 +221,7 @@ NAPI_MODULE_INIT() {
     {"enablePreview", nullptr, EnablePreview, nullptr, nullptr, nullptr, napi_enumerable, nullptr},
     {"setPreview", nullptr, SetPreview, nullptr, nullptr, nullptr, napi_enumerable, nullptr},
     {"invalidatePreview", nullptr, InvalidatePreview, nullptr, nullptr, nullptr, napi_enumerable, nullptr},
-    {"keepBelow", nullptr, KeepBelow, nullptr, nullptr, nullptr, napi_enumerable, nullptr},
   };
-  napi_define_properties(env, exports, 6, properties);
+  napi_define_properties(env, exports, 5, properties);
   return exports;
 }

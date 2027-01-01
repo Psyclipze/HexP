@@ -1,4 +1,4 @@
-import { gridToScreen } from "./window-group.js";
+import { gridToScreen } from "./hex-grid.js";
 
 const clone = (value) => structuredClone(value);
 

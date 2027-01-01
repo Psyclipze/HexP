@@ -1,15 +1,11 @@
 # Grouping windows
 
-Experiments for snapping, moving together, the shared blur and separating. The
-new hybrid plan and its checkboxes are in the
-[roadmap](../hybrid-hosting-roadmap.md). The experiments below describe the
-current separate-window implementation, not a verified shared-host prototype.
-
-Code: [`electron/main.js`](../../electron/main.js),
-[`electron/window-group.js`](../../electron/window-group.js),
-[`electron/group-blur.js`](../../electron/group-blur.js),
-[`electron/honeycomb-window.js`](../../electron/honeycomb-window.js),
-[`native/hex_blur.cpp`](../../native/hex_blur.cpp).
+Experiments for snapping, moving together, the shared blur and separating, from
+the version with one native window per module. **That version has been removed**;
+the app now uses a [shared host](./shared-host.md). Commit `9674744` is the last
+one with the old code. File names below, and what is called current or not
+solved, refer to it. Snapping and resizing live on in
+[`electron/hex-grid.js`](../../electron/hex-grid.js) (then `window-group.js`).
 
 ## Design
 

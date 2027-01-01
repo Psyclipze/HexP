@@ -1,5 +1,5 @@
-// Drives the shared host prototype on screen and looks at what Windows shows:
-//   .\node_modules\.bin\electron.cmd e2e\shared-host.mjs
+// Drives the app on screen and looks at what Windows shows:
+//   .\node_modules\.bin\electron.cmd e2e\app.mjs
 // A test backdrop covers a 1600x1000 DIP region at the display's top-right for several minutes.
 // Leave the mouse alone. Only that region is captured. Set E2E_SHOTS to keep screenshots.
 // E2E_FRAMES_ONLY=1 runs only the redraw and frame checks, which takes about a minute.
@@ -122,7 +122,7 @@ else if (process.env.E2E_REOPEN) await reopen();
 else if (process.env.E2E_FOLDER) await drive();
 else {
   // Run in children, so that the temporary profiles are free to delete afterwards.
-  const folder = mkdtempSync(path.join(tmpdir(), "hexp-shared-"));
+  const folder = mkdtempSync(path.join(tmpdir(), "hexp-e2e-"));
   const child = (env) => spawnSync(process.execPath, [fileURLToPath(import.meta.url)],
     { stdio: "inherit", timeout: 600000, env: { ...process.env, E2E_FOLDER: folder, ...env } });
   let run = child();
@@ -137,9 +137,9 @@ async function reopen() {
   const folder = process.env.E2E_FOLDER;
   app.setPath("userData", path.join(folder, "data"));
   const saved = JSON.parse(readFileSync(path.join(folder, "data", "window-state.json"), "utf8"));
+  app.whenReady().then(applyTestRegion);
+  await import("../electron/main.js");
   app.whenReady().then(async () => {
-    applyTestRegion();
-    await import("../electron/shared-host.js");
     for (let tries = 0; tries < 100 && !BrowserWindow.getAllWindows()[0]?.isVisible(); tries++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -237,10 +237,15 @@ async function drive() {
   // Both set once the test region is known; the simulated cursor has to stay inside it.
   let cursor;
   let rest;
+  let display;
+  let realCursor;
 
-  app.whenReady().then(async () => {
-    const { workArea, bounds: screenBounds, scaleFactor } = applyTestRegion();
-    const realCursor = screen.getCursorScreenPoint.bind(screen);
+  // Registered ahead of the app's own start-up, which then finds the test region and this state. The app
+  // has to be imported before Electron is ready for its start-up switches to apply.
+  app.whenReady().then(() => {
+    display = applyTestRegion();
+    const { workArea } = display;
+    realCursor = screen.getCursorScreenPoint.bind(screen);
     screen.getCursorScreenPoint = () => ({ ...cursor });
     rest = { x: workArea.x + 600, y: workArea.y + 500 };
     cursor = { ...rest };
@@ -256,7 +261,11 @@ async function drive() {
       modules: attachModule([{ id: "main", area, anchor: { x: 0, y: 0 } }], { id: "toolbox", width: 280, height: 240 }),
       restore: null,
     }]);
-    await import("../electron/shared-host.js");
+  });
+  await import("../electron/main.js");
+
+  app.whenReady().then(async () => {
+    const { workArea, bounds: screenBounds, scaleFactor } = display;
     const status = () => {
       try {
         return JSON.parse(readFileSync(path.join(folder, "status.json"), "utf8"));
@@ -274,7 +283,7 @@ async function drive() {
     for (let tries = 0; tries < 100 && !status(); tries++) await sleep(100);
     const hostReady = await waitUntil(() =>
       BrowserWindow.getAllWindows().length > 0 && BrowserWindow.getAllWindows()[0].isVisible(), 10000);
-    if (!hostReady) throw new Error("The shared host did not become visible");
+    if (!hostReady) throw new Error("The app's window did not become visible");
     const host = BrowserWindow.getAllWindows()[0];
     host.setAlwaysOnTop(true);
     host.moveTop();

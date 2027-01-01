@@ -1,8 +1,7 @@
-// What the shared host saves and reopens, in the same file format as the separate-window app, so that
-// saved windows carry over. Nothing here depends on a native window.
+// What the app saves and reopens. Nothing here depends on a native window.
 import { hexCells } from "../ui/honeycomb.js";
 import { attachModule, LEAD } from "./formation.js";
-import { screenToGrid, shiftLayout } from "./window-group.js";
+import { screenToGrid, shiftLayout } from "./hex-grid.js";
 import {
   getSavedGroupForMember, loadGroupState, loadWindowState, placeArea, saveGroupState, saveWindowState,
 } from "./window-state.js";

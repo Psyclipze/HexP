@@ -27,10 +27,10 @@ browser content it controls. Whether to require such modules to share a group
 or to offer another way to configure their relationship is **undecided**. Make
 that decision after proving the hosting approach.
 
-The current app still uses separate native windows, even when they are joined.
-A two-module shared-host prototype is available separately, but the hybrid
-design is not integrated. See the [hybrid roadmap](hybrid-hosting-roadmap.md)
-for the migration and verification.
+Attached modules share one native host and a detached module has its own; this
+works for the main area and toolbox. Preserving focus while moving between
+hosts, and several modules, are not yet proven. See the
+[hybrid roadmap](hybrid-hosting-roadmap.md).
 
 ## Browser functionality
 

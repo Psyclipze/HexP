@@ -62,83 +62,45 @@ window while dragging and the honeycomb at rest.
 is not ahead of the outlines. Resizing moves the grid's anchor so existing cells
 stay put on screen.
 
-## Grouping windows (in progress)
+## Joining modules
 
-Details: [experiments/grouping.md](./experiments/grouping.md).
-
-The current implementation uses one window per member, each covering the work
-area; a group moves their honeycombs together. A separate shared-host prototype
-now hosts a main area and toolbox together; it is not integrated into the
-current app. See [shared-host experiments](./experiments/shared-host.md) and the
-[roadmap](./hybrid-hosting-roadmap.md). Results below are for separate windows,
-not proof of attach/detach between hosts.
+Details: [experiments/shared-host.md](./experiments/shared-host.md), and for the
+removed version with one window per module,
+[experiments/grouping.md](./experiments/grouping.md).
 
 **Works:**
 
-- `disable-features=CalculateNativeWinOcclusion`. While a window is dragged its
-  shape is the whole work area, so Chromium thought the window under it was
-  hidden and stopped painting it: its shape moved but its picture stayed.
-- Snapping on the hex grid (`findHexSnap` in `electron/window-group.js`), any
-  side and any position. It triggers if the windows can touch within 40px, then
-  may go a tile further to leave no holes in the seam.
+- Attached modules share one native window; cells, shape, blur, controls and hit
+  regions come from one layout. A detached module gets its own window.
+- Keep the shape open while dragging and move the blur on `honeycomb-drawn`.
+- `disable-features=CalculateNativeWinOcclusion`, set before Electron is ready.
+  While a window is dragged its shape is the whole work area, so Chromium
+  thought the window under it was hidden and stopped painting it.
+- Snapping on the hex grid (`findHexSnap` in `electron/hex-grid.js`), any side
+  and any position. It triggers if the windows can touch within 40px, then may
+  go a tile further to leave no holes in the seam.
 - Keeping the fraction of a pixel in the anchor after a snap (rows are 34.64px
   apart), with half a pixel of slack in `hexCells`.
-- Raising the whole group when one member gets focus.
-- One blur for the group (`electron/group-blur.js`). A window's blur only takes
-  in what is behind its own shape, so two blurs do not blend where they meet.
-  The lowest member (carrier) adds the others' drawn cells to its blur and
-  shape, and `keepBelow` in the native module keeps it under them while Windows
-  raises it. Compare with a large dark circle behind one side of the seam; a
-  straight colour edge or stripes hide the difference.
-- Resizing a formation: an edge with a member beyond it moves in whole grid
-  steps (40px, or two rows) and the member moves by the same, worked out from
-  where the drag started.
-
-**Not solved:** maximizing a formation. The other member is docked at its side
-of the screen, on the main window's grid, and the main window leaves its cells
-out. The user still sees the toolbox overlapping the main window.
-[What is known](./experiments/grouping.md#not-solved-overlap-when-maximized).
 
 **Did not work:**
 
-- Moving the other member by the pixels the edge was dragged: cells only come and
-  go in whole steps, so the join drifted.
-- Finding the join by comparing the windows' rectangles: snapped grids rarely
-  have rectangles that touch. Look at the other member's cells.
-- Stopping `backgroundThrottling` and setting `paintWhenInitiallyHidden` for
-  the video freeze: the frozen windows belonged to other applications.
-- Floating the other member over the maximized main window: tiles overlapped.
-
-- Giving only the blur's clip the other window's cells: the window shape from
-  `setShape` also cuts the blur, so it needs them too.
+- One window per module, moved together: one followed the other and a gap opened
+  while dragging. Their blurs did not blend, which needed one window to draw the
+  others' cells and be kept below them, and maximizing left them overlapping.
+- Updating the shape and blur before the page had drawn opened a gap while
+  dragging, and answering `honeycomb-drawn` with a new layout redrew without end.
 - Snapping the areas' rectangles edge to edge. Whole cells do not fill an area,
   so grids ended up offset, overlapping or apart.
 - Preferring the most shared cell sides: it can slide a window along a side.
 - Preferring the nearest place: zigzag edges can touch and still leave holes.
-
-**Not checked yet:** flicker in frame sequences, several displays and display
-scaling.
-
-## Shared-host prototype (in progress)
-
-Details: [experiments/shared-host.md](./experiments/shared-host.md).
-
-**Works in the separate prototype:** the main area and toolbox share one native
-host; their cells, shape, blur, controls, and hit regions use a common layout.
-Input on either side, exposed resize edges, split/rejoin with live text
-preserved, movement, resizing, maximize and restore, patterned blur, and the
-outline at the join passed automated Windows/Electron checks, as did the
-recorded transition frames. See [shared-host experiments](./experiments/shared-host.md).
-
-**Failed:** updating the shape and blur before the page had drawn opened a gap
-while dragging, and answering `honeycomb-drawn` with a new layout redrew
-without end. Keep the shape open while dragging and move the blur on
-`honeycomb-drawn`, as the separate-window app does.
+- Finding the join by comparing rectangles: snapped grids rarely have rectangles
+  that touch. Look at the other module's cells.
+- Stopping `backgroundThrottling` and setting `paintWhenInitiallyHidden` for the
+  video freeze: the frozen windows belonged to other applications.
 
 **Not built or verified:** detaching a multi-module formation, preserving focus
 through host transitions, saving module contents, cross-display hosting, and
-taskbar/Alt+Tab behavior with multiple modules. The normal app is still the
-separate-window implementation.
+taskbar/Alt+Tab behavior with multiple modules.
 
 Dragging keeps the cursor inside the work area, so a test's simulated cursor
 has to start inside its test region, or moves come out wrong.
@@ -174,7 +136,7 @@ drag-start, or the tilt disappears when a drag begins.
 
 Windows' own maximize does nothing useful here, since the window already covers the
 work area. **Works:** grow the honeycomb to the work area and keep the earlier area and anchor
-to go back to (`toggle-maximize` in `electron/honeycomb-window.js`). Also include
+to go back to (`maximize` in `electron/main.js`). Also include
 the cells that only partly reach into the area, so it becomes a full rectangle.
 
 ## Taskbar thumbnail

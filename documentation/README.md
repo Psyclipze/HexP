@@ -18,21 +18,21 @@ State: **Done** works as required, **Partly** has known gaps, **Open** is not
 built. What has only been checked in part is listed
 [further down](#not-verified).
 
-The existing app still uses separate native windows. A separate shared-host
-prototype has an attached main area and toolbox, split/rejoin, and saving and
-reopening; it is not integrated into the app. Its automated checks pass; the
-user has only checked dragging. See the
-[hybrid roadmap](./hybrid-hosting-roadmap.md)
-and [shared-host experiment](./experiments/shared-host.md).
+Attached modules share one native window and a detached module gets its own.
+So far there are two modules, the main area and the toolbox, both placeholders.
+See the [hybrid roadmap](./hybrid-hosting-roadmap.md) and
+[shared-host experiment](./experiments/shared-host.md). The earlier version, with
+one native window per module, was removed; its record is in
+[grouping experiments](./experiments/grouping.md).
 
-### Planned hybrid hosting
+### Hybrid hosting
 
-| Requirement | Planned solution | State |
+| Requirement | Solution | State |
 | --- | --- | --- |
-| Attached modules behave as one window | One native host per attached formation | Partly (two-module prototype verified; not integrated) |
-| Detached modules can be independent windows | A separate native host for a detached module | Partly (one-module split/rejoin prototype verified; not integrated) |
-| Modules retain identity and contents across attach/detach | Host-independent module and formation model | Partly (live input value survives tested split/rejoin; membership and layouts are saved, contents are not; focus unverified) |
-| Related modules can communicate, including when detached | Group restriction or explicit configuration; decide after the prototype | Open (undecided) |
+| Attached modules behave as one window | One native host per attached formation | Done for two modules |
+| Detached modules can be independent windows | A separate native host for a detached module | Done for the toolbox |
+| Modules retain identity and contents across attach/detach | Host-independent module and formation model | Partly (live input value survives split/rejoin; membership and layouts are saved, contents are not; focus unverified) |
+| Related modules can communicate, including when detached | Group restriction or explicit configuration | Open (undecided) |
 | Browser functionality and untrusted content | Use Zenigma as a reference; review security and evaluate embedding | Open (not audited or implemented in HexP) |
 
 ### Window appearance
@@ -42,7 +42,7 @@ and [shared-host experiment](./experiments/shared-host.md).
 | Frameless window with low opacity and a blurred background | Transparent Electron window, tint drawn by the page, blur from a native module | Done | [Blur](./experiments/blur.md) |
 | The window is a honeycomb, not a rectangle | `setShape` with 1px strips; blur clipped to the cell polygons | Done | [Blur](./experiments/blur.md), [Shape](./experiments/window.md#shape) |
 | Blur stays when the window is not focused | Host backdrop brush from Windows.UI.Composition | Done | [Blur](./experiments/blur.md#first-approach-electrons-acrylic) |
-| All windows use the modular hexagon style | One `applyHoneycomb` controller and one page for every window | Done | [Controls](./experiments/controls.md#toolbox-window) |
+| All windows use the modular hexagon style | One window setup and one page for every window | Done | [Shared-host](./experiments/shared-host.md) |
 
 ### Moving and sizing
 
@@ -52,7 +52,7 @@ and [shared-host experiment](./experiments/shared-host.md).
 | Resizing adds or removes cells; existing cells stay put | Fixed cell size and a saved grid anchor | Done | [Moving and resizing](./experiments/window.md#moving-and-resizing) |
 | No flicker while dragging, or when starting and ending | The window always covers the work area; only the honeycomb inside changes | Done | [Flicker](./experiments/window.md#flicker) |
 | Maximize fills the screen as a rectangle; restore returns | The honeycomb grows to the work area, including cut-off cells | Done | [Maximize](./experiments/window.md#maximizing) |
-| Reopen with the same position, size and cells | Saved after every move and resize, per window name | Done | [State](./experiments/preview-and-state.md#saved-position-and-size) |
+| Reopen with the same position, size and cells | Saved after every change, per module | Done | [State](./experiments/preview-and-state.md#saved-position-and-size) |
 
 ### Controls
 
@@ -63,7 +63,7 @@ and [shared-host experiment](./experiments/shared-host.md).
 | Red close hover that keeps the blur | Translucent red fill | Done | [Buttons](./experiments/controls.md#hover-colours) |
 | Circuit-style icons | SVG symbols; other styles kept as alternatives | Done | [Icons](./experiments/controls.md#icons) |
 | Tiles press down under the cursor, with their neighbours | Individual tiles with shared corners that move in depth | Done | [Tile hover](./experiments/controls.md#tile-hover) |
-| Toolbox button opens one toolbox window | Second honeycomb window; a second click focuses it | Done (window is empty) | [Toolbox](./experiments/controls.md#toolbox-window) |
+| Toolbox button opens one toolbox | It opens in its own window; a second click focuses it | Done (toolbox is a placeholder) | [Toolbox](./experiments/controls.md#toolbox-window) |
 
 ### Taskbar
 
@@ -71,34 +71,32 @@ and [shared-host experiment](./experiments/shared-host.md).
 | --- | --- | --- | --- |
 | The thumbnail shows the window, not mostly empty space | The app supplies its own thumbnail pictures | Done (dark backdrop instead of blur) | [Thumbnail](./experiments/preview-and-state.md#taskbar-thumbnail) |
 
-### Grouping
+### Joining modules
 
 | Requirement | Solution | State | Details |
 | --- | --- | --- | --- |
-| Windows snap together on any side, at any position, without overlaps or holes | Search on the hex grid when a window is released | Done | [Snapping](./experiments/grouping.md#snapping) |
-| Joined windows move together | The dragged window shifts the others | Done (slight lag sometimes) | [Movement](./experiments/grouping.md#moving-together) |
-| A joined pair looks like one window | One shared blur drawn by the lowest window | Done (confirmed by the user) | [Shared blur](./experiments/grouping.md#shared-blur) |
-| The separator detaches and moves the window away | Leaves the group, moves 96px, 2s without snapping | Done | [Separating](./experiments/grouping.md#separating) |
-| Closing a secondary window closes only it | It leaves the group | Done | [Lifecycle](./experiments/grouping.md#closing-minimizing-and-focus) |
-| One main window is always open | Closing the last one ends the app and keeps the group | Done | [Lifecycle](./experiments/grouping.md#closing-minimizing-and-focus) |
-| Minimize/restore together | One member's minimize or restore is passed to the others, from buttons or taskbar | Done (taskbar simulated) | [Lifecycle](./experiments/grouping.md#closing-minimizing-and-focus) |
-| Resize the formation | Outer edges resize the main window; joined edges move in grid steps and take the other window along | Done (confirmed by the user) | [Resizing](./experiments/grouping.md#resizing-a-formation) |
-| Maximize the formation | The other window docks at its side of the screen; the main window fills the rest | Partly (the toolbox overlaps the main window) | [Not solved](./experiments/grouping.md#not-solved-overlap-when-maximized) |
-| Remember groups | Membership and layouts are saved on every change and reopened at start | Done | [Reopening](./experiments/grouping.md#reopening) |
+| Modules snap together on any side, at any position, without overlaps or holes | Search on the hex grid when a window is released; or the Join button | Done (all sides only unit-tested) | [Snapping](./experiments/grouping.md#snapping) |
+| A joined pair is and looks like one window | One native window with one shape and blur | Done | [Shared-host](./experiments/shared-host.md) |
+| Split detaches and moves the module away | Own window, 96px away, 2s without snapping | Done | [Shared-host](./experiments/shared-host.md) |
+| Closing the toolbox closes only it | It leaves the formation | Done | [Shared-host](./experiments/shared-host.md) |
+| One main window is always open | Closing it ends the app and keeps the saved formation | Done | [Shared-host](./experiments/shared-host.md) |
+| Minimize/restore together | They are one window | Done (taskbar unverified) | [Shared-host](./experiments/shared-host.md) |
+| Resize the formation | Outer edges resize the main area; the join is not an edge | Done | [Resizing](./experiments/grouping.md#resizing-a-formation) |
+| Maximize the formation | The toolbox docks at its side of the screen; the main area fills the rest | Done | [Shared-host](./experiments/shared-host.md) |
+| Remember the formation | Membership and layouts are saved on every change and reopened at start | Done | [Shared-host](./experiments/shared-host.md) |
 | Other applications keep painting while HexP is over them | The window region is never a plain rectangle | Done (confirmed by the user) | [Cause](./experiments/window.md#other-applications-stopped-painting) |
 
 ## Not verified
 
-- Each case by hand. The user found grouping generally good apart from
-  maximizing; the individual checks of minimizing, reopening and closing use a
-  simulated cursor and system commands.
-- Flicker in frame sequences when snapping, separating, resizing and maximizing.
-- In the hybrid prototype, anything beyond the user's brief check of dragging.
-  In the normal app, a gap opens between joined windows while dragging.
+- Each case by hand. The user reported nothing worse than the earlier version;
+  the checks of minimizing, reopening and closing use a simulated cursor.
+- Flicker in frame sequences when snapping and separating.
+- Taskbar and Alt+Tab behavior with a detached toolbox.
 - Several displays and display scaling other than 100%.
-- Speed of a maximized window (about 3,300 tiles) and of dragging a group.
+- Speed of a maximized window (about 3,300 tiles).
 - A packaged `.exe` on a second computer.
-- F5 launch from VS Code was set up but not pressed by the assistant.
+- F5 launch from VS Code was not pressed by the assistant; the same command
+  (`electron.exe .`) was run.
 
 ## Keeping this up to date
 

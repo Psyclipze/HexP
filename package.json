@@ -6,8 +6,6 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "prototype": "electron electron/shared-host.js",
-    "dev": "electron . --debug",
     "dist:win": "electron-builder --win nsis portable --x64",
     "dist:win:installer": "electron-builder --win nsis --x64",
     "dist:win:portable": "electron-builder --win portable --x64"

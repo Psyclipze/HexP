@@ -82,10 +82,9 @@ Rules:
 
 ## Toolbox window
 
-- The toolbox button opens a second honeycomb window (400 × 350 by default)
-  named `toolbox`; clicking again restores and focuses the existing one.
-- Both windows load the same page with `?window=<name>`, so any new window gets
-  the same style, buttons, saving and blur.
-- Secondary windows show the separator icon where the main window has the
-  toolbox button ([grouping.md](./grouping.md#separating)).
+- The toolbox button opens the toolbox in a second window (400 × 350 by
+  default); clicking again restores and focuses it.
+- All windows load the same page, so each gets the same style, buttons and blur.
+- A detached toolbox shows Join, and a joined one Split, where the main area has
+  the toolbox button.
 - The toolbox has no content yet.

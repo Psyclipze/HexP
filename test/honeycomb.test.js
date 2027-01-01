@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cornerAnchor, HEX_RADIUS, HEX_WIDTH, HOVER_DEPTH, hexCells, hexHoverDepth, hexMesh, hexShape, notched,
+  cellShape, cornerAnchor, HEX_RADIUS, HEX_WIDTH, HOVER_DEPTH, hexCells, hexHoverDepth, hexMesh, notched,
 } from "../ui/honeycomb.js";
+
+const shapeOf = (width, height) => cellShape(hexCells(width, height), -1, height);
 
 test("tile corners are shared with touching neighbours but not distant tiles", () => {
   const cells = hexCells(240, 180);
@@ -52,7 +54,7 @@ test("a maximized honeycomb covers the rectangle, with a whole cell in the top-r
 });
 
 test("the window shape has no holes where rows of cells interlock", () => {
-  const rects = hexShape(640, 400);
+  const rects = shapeOf(640, 400);
   for (const cell of hexCells(640, 400)) {
     const x = Math.round(cell.x);
     const y = Math.floor(cell.y);
@@ -69,7 +71,7 @@ test("the window shape has no holes where rows of cells interlock", () => {
 });
 
 test("the window shape leaves room for the outer half of the outline", () => {
-  const rects = hexShape(640, 400);
+  const rects = shapeOf(640, 400);
   const covers = (x, y) => rects.some((rect) => rect.y === y && x >= rect.x && x < rect.x + rect.width);
   const [first] = hexCells(640, 400);
   assert.ok(covers(Math.floor(first.x - 20) - 1, Math.floor(first.y)), "left side is clipped");

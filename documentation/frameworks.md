@@ -44,7 +44,6 @@ The libraries are listed in `binding.gyp`.
 | Direct2D (`d2d1.lib`) | Describes the hexagon outlines used for the clip. |
 | Desktop Window Manager (`dwmapi.lib`) | Allows the window to sample what is behind it, and takes the app's own taskbar pictures (`electron/window-preview.js`). |
 | DispatcherQueue (`CoreMessaging.lib`) | Required by the compositor on the app's thread. |
-| Common Controls (`comctl32.lib`) | Window subclassing, to keep the window that draws a group's blur below the others. |
 
 ## Parts that need no package
 

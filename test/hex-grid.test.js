@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AXIAL_NEIGHBOURS,
-  createWindowGroupModel,
   dockOffset,
   findHexSnap,
   followResize,
@@ -13,7 +12,7 @@ import {
   roundGridPosition,
   screenToGrid,
   SNAP_DISTANCE,
-} from "../electron/window-group.js";
+} from "../electron/hex-grid.js";
 import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexMesh, ROW_HEIGHT } from "../ui/honeycomb.js";
 
 test("grid coordinates preserve negative positions and round trip through screen space", () => {
@@ -30,65 +29,6 @@ test("all six axial neighbour directions have distinct adjacent positions", () =
   for (const direction of AXIAL_NEIGHBOURS) {
     assert.equal(direction.q + direction.r >= -1 && direction.q + direction.r <= 1, true);
   }
-});
-
-test("group membership, layout ownership, moves and detach preserve identity", () => {
-  const model = createWindowGroupModel();
-  model.createGroup("main-toolbox");
-  model.addMember("main-toolbox", {
-    id: "main",
-    position: { q: 0, r: 0 },
-    layout: { area: { x: 10, y: 20, width: 640, height: 400 }, anchor: { x: 0, y: 0 } },
-    owner: "browser",
-  });
-  model.addMember("main-toolbox", {
-    id: "toolbox",
-    position: { q: 1, r: 0 },
-    layout: { area: { x: 650, y: 20, width: 400, height: 350 }, anchor: { x: 0, y: 0 } },
-  });
-
-  assert.deepEqual(model.getGroup("main-toolbox"), {
-    id: "main-toolbox",
-    memberIds: ["main", "toolbox"],
-  });
-  assert.equal(model.getMember("toolbox").owner, "toolbox");
-  assert.equal(model.moveMember("toolbox", { q: 2, r: -1 }).id, "toolbox");
-  model.setMemberLayout("main", { area: { x: -100, y: 20, width: 700, height: 420 }, anchor: { x: 3, y: 4 } });
-  assert.deepEqual(model.getMember("main").layout.anchor, { x: 3, y: 4 });
-
-  assert.throws(() => model.moveMember("main", { q: 2, r: -1 }), /occupied/i);
-  model.moveGroup("main-toolbox", { q: -1, r: 1 });
-  assert.deepEqual(model.getMember("main").position, { q: -1, r: 1 });
-
-  const detached = model.detachMember("toolbox");
-  assert.equal(detached.groupId, null);
-  assert.equal(model.getMember("toolbox").id, "toolbox");
-  assert.equal(model.removeMember("main"), true);
-  assert.equal(model.getMember("main"), null);
-});
-
-test("a close or separation removes only the selected member", () => {
-  const model = createWindowGroupModel();
-  model.createGroup("g");
-  model.addMember("g", { id: "main", position: { q: 0, r: 0 } });
-  model.addMember("g", { id: "toolbox", position: { q: 1, r: 0 } });
-  model.detachMember("toolbox");
-  assert.deepEqual(model.getGroup("g").memberIds, ["main"]);
-  assert.ok(model.getMember("toolbox"));
-  model.removeMember("main");
-  assert.deepEqual(model.getGroup("g").memberIds, []);
-  assert.equal(model.getMember("toolbox").groupId, null);
-});
-
-test("a detached member can deliberately rejoin without changing identity", () => {
-  const model = createWindowGroupModel();
-  model.createGroup("g");
-  model.addMember("g", { id: "toolbox", position: { q: 1, r: 0 } });
-  model.detachMember("toolbox");
-  model.addMember("g", { id: "toolbox", position: { q: 0, r: 1 } });
-  assert.equal(model.getMember("toolbox").id, "toolbox");
-  assert.equal(model.getMember("toolbox").groupId, "g");
-  assert.deepEqual(model.getMember("toolbox").position, { q: 0, r: 1 });
 });
 
 test("a window snaps onto the grid at any position along any side", () => {

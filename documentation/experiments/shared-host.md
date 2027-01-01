@@ -1,26 +1,26 @@
-# Shared-host prototype
+# Shared host
 
-The prototype is a separate Electron entry point:
-
-```
-npm run prototype
-```
+The app's entry point is [`electron/main.js`](../../electron/main.js)
+(`npm start` or F5). It began as a prototype next to a version with one native
+window per module, which it has replaced.
 
 It hosts a main area and toolbox in one work-area-sized transparent native
 window. Both modules have separate IDs, bounds, grid anchors, contents,
-controls and resize edges. This is a working base, not the app's new default.
-The production app and its saved state remain unchanged: run as a script, the
-prototype saves in `%APPDATA%\Electron`, in the same format as the app.
+controls and resize edges. State is saved in `%APPDATA%\hexp-browser`, in the
+same format as the earlier version, so saved windows carry over.
 
-Implementation: [`electron/shared-host.js`](../../electron/shared-host.js),
+Implementation: [`electron/main.js`](../../electron/main.js),
 [`electron/formation.js`](../../electron/formation.js),
 [`electron/host-state.js`](../../electron/host-state.js),
 [`ui/renderer.js`](../../ui/renderer.js). Run the real-window checks with
-[`e2e/shared-host.mjs`](../../e2e/shared-host.mjs):
+[`e2e/app.mjs`](../../e2e/app.mjs):
 
 ```
-.\node_modules\.bin\electron.cmd e2e\shared-host.mjs
+.\node_modules\.bin\electron.cmd e2e\app.mjs
 ```
+
+The test imports the app before Electron is ready, as the app's start-up
+switches (`CalculateNativeWinOcclusion`) have no effect afterwards.
 
 ## Measured results
 
@@ -60,11 +60,12 @@ Electron 45.8.2:
   not redraw.
 
 The original separate-window unit suite and end-to-end suite passed after
-extracting the shared drag geometry. `node --test` reports 49 passing tests.
+extracting the shared drag geometry. After the separate-window code was removed,
+`node --test` reports 44 passing tests and the real-window test passes.
 
 ## Parity with the separate-window app
 
-Built so that the prototype can replace the app. Passed in the real-window test
+Built so that the prototype could replace the app. Passed in the real-window test
 with a simulated cursor:
 
 - The toolbox button opens the toolbox in its own window where it last was, or
@@ -80,7 +81,7 @@ missing display, and reading state saved by the separate-window app.
 Built but not run on a screen: restoring a maximized window after a restart,
 following the cursor to another display, and changes of display size.
 
-## Gap while dragging (seen in the normal app)
+## Gap while dragging (seen in the removed separate-window app)
 
 The user saw a gap between the main area and the toolbox while dragging up and
 left. A screen recording on 2027-01-01 showed it, and showed that F5 had started
@@ -107,13 +108,11 @@ together, so how much each contributed was not measured.
 
 - Split creates a separate toolbox host; Join and a grid drag return the same
   module, and the entered text value survives both transitions. The text is not
-  saved between starts. The prototype is not integrated into the app.
+  saved between starts.
 - One host covers one display, so a formation reaching onto a second display
   is cut off there.
 - Focus transfer, all-direction snapping, multi-display/mixed-DPI support and
   taskbar/Alt+Tab behavior remain unverified.
-- The user has checked dragging by hand, but not the rest of the section 0
-  visible result; keep the roadmap gate open.
 
 No change to native window bounds is needed during a move or resize: the host
 keeps covering the work area, matching the existing anti-flicker strategy.

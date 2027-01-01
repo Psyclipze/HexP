@@ -1,11 +1,11 @@
 # Blur behind the window
 
-Experiments for the blur of a single window. The blur of grouped windows is in
-[grouping.md](./grouping.md#shared-blur).
+Experiments for the blur of a single window. The blur of the removed grouped
+windows is in [grouping.md](./grouping.md#shared-blur).
 
 Code: [`native/hex_blur.cpp`](../../native/hex_blur.cpp),
 [`binding.gyp`](../../binding.gyp),
-[`electron/honeycomb-window.js`](../../electron/honeycomb-window.js).
+[`electron/main.js`](../../electron/main.js).
 
 ## Current solution
 

@@ -4,7 +4,7 @@
 import { cellShape, cornerAnchor, HEX_WIDTH, hexCells, moduleCells, ROW_HEIGHT } from "../ui/honeycomb.js";
 import {
   dockOffset, findHexSnap, followResize, resizeLayout, resizeRules, shiftLayout,
-} from "./window-group.js";
+} from "./hex-grid.js";
 
 // The module that resizes and fills the screen. Others keep their size.
 export const LEAD = "main";

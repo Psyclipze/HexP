@@ -146,20 +146,20 @@
       <path class="core" d="M10.5 1.5h3v3h-3zM10.5 19.5h3v3h-3zM1.5 6.5h3v3h-3zM1.5 14.5h3v3h-3zM19.5 6.5h3v3h-3zM19.5 14.5h3v3h-3z"/>
     </symbol>
   </svg>
-  <!-- The icons are chosen by ICON_STYLE in renderer.js. -->
+  <!-- The icons are chosen by ICON_STYLE in renderer.js, which gives each module copies of these buttons. -->
   <button id="toolbox-button" class="window-button" type="button" aria-label="Toolbox" title="Toolbox" hidden>
     <svg class="window-icon" aria-hidden="true"><use href="#toolbox-5"></use></svg>
   </button>
-  <button id="separator-button" class="window-button" type="button" aria-label="Separator" title="Separator" aria-disabled="true" tabindex="-1" hidden>
+  <button id="separator-button" class="window-button" type="button" aria-label="Separator" title="Separator" hidden>
     <svg class="window-icon" aria-hidden="true"><use href="#separator-5"></use></svg>
   </button>
-  <button id="minimize-button" class="window-button" type="button" aria-label="Minimize" title="Minimize">
+  <button id="minimize-button" class="window-button" type="button" aria-label="Minimize" title="Minimize" hidden>
     <svg class="window-icon" aria-hidden="true"><use></use></svg>
   </button>
-  <button id="maximize-button" class="window-button" type="button" aria-label="Maximize" title="Maximize">
+  <button id="maximize-button" class="window-button" type="button" aria-label="Maximize" title="Maximize" hidden>
     <svg class="window-icon" aria-hidden="true"><use></use></svg>
   </button>
-  <button id="close-button" class="window-button close-button" type="button" aria-label="Close" title="Close">
+  <button id="close-button" class="window-button close-button" type="button" aria-label="Close" title="Close" hidden>
     <svg class="window-icon" aria-hidden="true"><use></use></svg>
   </button>
   <script type="module" src="renderer.js"></script>

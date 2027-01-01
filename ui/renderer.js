@@ -7,19 +7,11 @@ const lines = document.getElementById("honeycomb-lines");
 const hoverFill = document.getElementById("honeycomb-highlight");
 // Which icons from index.html the window buttons use: 1, 4, 5 or 6.
 const ICON_STYLE = 5;
-const windowName = new URLSearchParams(window.location.search).get("window") ?? "main";
-const isMainWindow = windowName === "main";
-// A shared host shows several modules, each with its own buttons and contents.
-const isHost = windowName === "host";
+// The hidden buttons of the page. Each module of the window gets copies of the ones it needs.
 const [toolboxButton, separatorButton, minimizeButton, maximizeButton, closeButton] =
   ["toolbox", "separator", "minimize", "maximize", "close"].map((name) => document.getElementById(`${name}-button`));
-toolboxButton.hidden = !isMainWindow;
-separatorButton.hidden = isMainWindow || isHost;
-if (windowName === "toolbox") document.title = "HexP - Toolbox";
-// Each module's buttons, in the order they sit at the right end of its top row. A window with one module
-// uses the buttons of the page; a host copies them for each module.
-const moduleButtons = new Map(isHost ? [] :
-  [[windowName, [isMainWindow ? toolboxButton : separatorButton, minimizeButton, maximizeButton, closeButton]]]);
+// Each module's buttons, in the order they sit at the right end of its top row.
+const moduleButtons = new Map();
 const allButtons = () => [...moduleButtons.values()].flat();
 const moduleContents = new Map();
 // How far in from the outline an edge can be grabbed. The sides are zigzags, so they need more than top and bottom.
@@ -35,7 +27,7 @@ const SIDES = [0, 60, 120, 180, 240, 300].map((degrees) => {
   const angle = degrees * Math.PI / 180;
   return { x: Math.cos(angle), y: Math.sin(angle) };
 });
-// Each module's id, cells and outline, and the cells of the other modules of the host.
+// Each module's id, cells and outline, and the cells of the window's other modules.
 let areas = [];
 // Each window button's cell, with the sides of that cell that have no neighbour.
 let buttonCells = [];
@@ -48,21 +40,8 @@ let hoverTime = null;
 let highlightedTile = null;
 let hoverPoint = null;
 let gridOrigin = null;
-// The cells of the other windows in the group, and whether the group fills the screen.
-let neighbours = [];
+// Whether the window has several modules and they fill the screen.
 let formationMaximized = false;
-let maximized = false;
-
-function setFormation(formation) {
-  neighbours = formation.neighbours ?? [];
-  formationMaximized = Boolean(formation.formationMaximized);
-  const filled = maximized || formationMaximized;
-  for (const button of [maximizeButton, ...[...moduleButtons.values()].map((set) => set.at(-2))]) {
-    setIcon(button, filled ? "restore" : "max");
-    button.title = filled ? "Restore" : "Maximize";
-    button.setAttribute("aria-label", button.title);
-  }
-}
 
 function onPress(button, action) {
   button.addEventListener("click", () => {
@@ -90,8 +69,6 @@ function copyButtons(id, detached) {
       button.title = title;
       button.setAttribute("title", title);
       button.setAttribute("aria-label", title);
-      button.setAttribute("aria-disabled", "false");
-      button.removeAttribute("tabindex");
     }
     onPress(button, action);
     document.body.append(button);
@@ -203,16 +180,20 @@ function setIcon(button, name) {
   button.querySelector("use").setAttribute("href", `#${name}-${ICON_STYLE}`);
 }
 
-function drawHoneycomb(layout) {
-  // A window with one module sends that module's area, a shared host sends a list of them.
-  const modules = layout.modules ?? [{ ...layout, id: windowName }];
-  maximized = modules.some((module) => module.maximized);
-  if (isHost) showModules(modules);
-  // What a maximized module leaves free: the host's other modules, or else the group's other windows.
-  const taken = layout.modules && modules.map((module) => modules.filter((other) => other !== module)
+function drawHoneycomb({ modules }) {
+  showModules(modules);
+  const maximized = modules.some((module) => module.maximized);
+  formationMaximized = maximized && modules.length > 1;
+  for (const buttons of moduleButtons.values()) {
+    const button = buttons.at(-2);
+    setIcon(button, maximized ? "restore" : "max");
+    button.title = maximized ? "Restore" : "Maximize";
+    button.setAttribute("aria-label", button.title);
+  }
+  // A maximized module leaves the cells of the others free.
+  const taken = modules.map((module) => modules.filter((other) => other !== module)
     .flatMap(({ width, height, anchor, offset }) => hexCells(width, height, anchor, offset)));
-  setFormation(layout.modules ? { formationMaximized: maximized && modules.length > 1 } : layout);
-  const shown = modules.map((module, index) => moduleCells(module, taken?.[index] ?? neighbours));
+  const shown = modules.map((module, index) => moduleCells(module, taken[index]));
   const cells = shown.flat();
   const w = HEX_WIDTH / 2;
   const r = HEX_RADIUS;
@@ -253,7 +234,7 @@ function drawHoneycomb(layout) {
   requestAnimationFrame(() => window.electronAPI.drawn());
 
   areas = modules.flatMap((module, index) => {
-    const whole = moduleCells(module, taken?.[index] ?? neighbours, false);
+    const whole = moduleCells(module, taken[index], false);
     if (!whole.length) return [];
     const own = shown[index];
     const xs = own.map((cell) => cell.x);
@@ -283,7 +264,7 @@ function drawHoneycomb(layout) {
       const tile = mesh.tiles.find(({ cell: candidate }) => candidate.x === cell.x && candidate.y === cell.y);
       return { button, cell, outerSides, tile, leftmost: button === buttons[0], close: button === buttons.at(-1) };
     }));
-    return [{ id: module.id, cells: own, taken: taken?.[index] ?? null, outline }];
+    return [{ id: module.id, cells: own, taken: taken[index], outline }];
   });
   for (const { tile } of buttonCells) renderTile(tile);
   if (hoverPoint && !dragging) highlight(pressableAt(hoverPoint.x, hoverPoint.y));
@@ -317,8 +298,8 @@ function areaAt(x, y) {
   return best;
 }
 
-// Where another module or window of the group lies beyond an edge, that edge is the join and does not
-// resize. A maximized group can only be dragged out of it.
+// Where another module lies beyond an edge, that edge is the join and does not resize. Maximized
+// modules can only be dragged out of it.
 function withoutJoins(edges, x, y, others) {
   const joined = (dx, dy) => formationMaximized || others.some((cell) => {
     const along = (cell.x - x) * dx + (cell.y - y) * dy;
@@ -334,8 +315,7 @@ function withoutJoins(edges, x, y, others) {
 }
 
 function edgesAt(x, y) {
-  const { outline, taken } = areaAt(x, y);
-  const others = taken ?? neighbours;
+  const { outline, taken: others } = areaAt(x, y);
   const over = buttonAt(x, y);
   if (over?.resize) {
     return withoutJoins({
@@ -409,17 +389,6 @@ document.body.addEventListener("lostpointercapture", () => {
 
 setIcon(minimizeButton, "min");
 setIcon(closeButton, "close");
-if (isHost) {
-  for (const button of [minimizeButton, maximizeButton, closeButton]) button.hidden = true;
-} else {
-  for (const [button, action] of [
-    [isMainWindow ? toolboxButton : separatorButton, isMainWindow ? "openToolbox" : "separateWindow"],
-    [minimizeButton, "minimizeWindow"],
-    [maximizeButton, "toggleMaximize"],
-    [closeButton, "closeWindow"],
-  ]) onPress(button, () => window.electronAPI[action]());
-}
 window.electronAPI.onLayout(drawHoneycomb);
-window.electronAPI.onFormation?.(setFormation);
 window.electronAPI.getLayout().then(drawHoneycomb);
 

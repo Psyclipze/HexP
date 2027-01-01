@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "HexP Browser (Electron)",
+      "name": "HexP",
       "type": "node",
       "request": "launch",
       "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
@@ -10,18 +10,6 @@
         "runtimeExecutable": "${workspaceFolder}/node_modules/electron/dist/electron.exe"
       },
       "args": ["."],
-      "cwd": "${workspaceFolder}",
-      "outputCapture": "std"
-    },
-    {
-      "name": "HexP shared host prototype",
-      "type": "node",
-      "request": "launch",
-      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
-      "windows": {
-        "runtimeExecutable": "${workspaceFolder}/node_modules/electron/dist/electron.exe"
-      },
-      "args": ["electron/shared-host.js"],
       "cwd": "${workspaceFolder}",
       "outputCapture": "std"
     }

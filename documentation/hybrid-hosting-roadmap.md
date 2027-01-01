@@ -1,15 +1,13 @@
 # Hybrid hosting roadmap
 
-Status: **shared-host prototype and basic split/rejoin verified; the user's
-visual review is only partly done**. The current app still groups separate native windows.
-The separate prototype hosts an attached main area and toolbox in one native
-window and can move the toolbox to an independent host and back; it is not
-integrated into the app.
+Status: **the shared host is the app**. Attached modules (main area and toolbox)
+are one native window and the toolbox can move to its own window and back. The
+separate-window code is removed. Unchecked items below are still open.
 
-This roadmap replaces the separate-window grouping roadmap. Checks from that
-roadmap are carried forward where applicable, but results for the current
-implementation do not prove the hybrid design works. Existing measurements and
-dead ends remain in [experiments/grouping.md](./experiments/grouping.md) and
+This roadmap replaces the separate-window grouping roadmap. Results measured
+with separate windows do not prove the same for the shared host. Existing
+measurements and dead ends remain in
+[experiments/grouping.md](./experiments/grouping.md) and
 [tried-ideas.md](./tried-ideas.md).
 
 ## Decisions and open questions
@@ -49,16 +47,14 @@ dead ends remain in [experiments/grouping.md](./experiments/grouping.md) and
 - [ ] Record measurements, failures and limitations in the relevant
   experiments; review the visible result before proceeding.
 
-Prototype entry point: `npm run prototype` or the VS Code launch configuration
-**HexP shared host prototype**. The recorded checks and current limits are in
+The recorded checks and current limits are in
 [shared-host experiments](./experiments/shared-host.md).
 
 **Gate:** Demonstrate a touching, moving and resizing formation with correct
 input, no unintended gaps or overlapping cells, seamless blur and no visible
 transition blink. The frame checks for movement, resizing and maximize/restore
-pass. The gap the user saw while dragging was in the normal app; in the
-prototype it seemed to be gone when they tried it. The rest of their visual
-review is outstanding. Still images alone do not prove the absence of flicker.
+pass, and the user tried the prototype and found nothing worse than the
+separate-window app. Still images alone do not prove the absence of flicker.
 
 ## 1. Module and formation model
 
@@ -93,7 +89,7 @@ review is outstanding. Still images alone do not prove the absence of flicker.
 **Gate:** A real main/toolbox pair can repeatedly attach and detach with the
 agreed appearance and behavior, not just pass model tests.
 
-**Verified so far:** The prototype splits the toolbox to a separate host,
+**Verified so far:** The toolbox splits to a separate host,
 retains its input value, and rejoins it through the Join control or by dragging
 the toolbox or main next to the other. All-direction snapping, transition-frame
 sequences and focus transfer remain open.
@@ -127,7 +123,7 @@ sequences and focus transfer remain open.
 - [x] Closing a secondary module updates saved membership; closing the last
   main window preserves its saved formation for the next start.
 - [ ] Reopen saved formations without duplicate modules; opening a member of a
-  saved group should reopen the group. The current app only starts through the
+  saved group should reopen the group. The app only starts through the
   main window, so reopening through other members has not been verified.
 - [x] Preserve compatibility with existing standalone and group state files.
   Validate saved data with explicit errors and handle missing displays.
@@ -140,9 +136,9 @@ sequences and focus transfer remain open.
 - [x] Give the prototype the app's behaviour: saving and reopening, the toolbox
   opening on its own, snapping either way, and dragging and separating while
   maximized.
-- [ ] The user has tried the prototype and accepts it in place of the app.
-- [ ] Make the shared host the app's entry point, carrying over saved windows.
-- [ ] Remove the separate-window code, its test and the unused page paths, and
+- [x] The user has tried the prototype and accepts it in place of the app.
+- [x] Make the shared host the app's entry point, carrying over saved windows.
+- [x] Remove the separate-window code, its test and the unused page paths, and
   update the documentation.
 
 ## 5. Browser content and module dependencies

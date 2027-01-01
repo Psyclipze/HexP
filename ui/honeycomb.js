@@ -92,13 +92,8 @@ export function notched(rects, x, y) {
   });
 }
 
-// One-pixel-high rectangles covering the union of the cells, with a pixel to spare on either side
-// so the outer half of the outline is not clipped off.
-export function hexShape(width, height, anchor, offset = { x: 0, y: 0 }) {
-  return cellShape(hexCells(width, height, anchor, offset), offset.y - 1, offset.y + height);
-}
-
-// The same for any set of cells, between the two pixel rows.
+// One-pixel-high rectangles covering the union of the cells between the two pixel rows, with a pixel to
+// spare on either side so the outer half of the outline is not clipped off.
 export function cellShape(cells, first, last) {
   const shape = [];
   for (let y = first; y <= last; y++) {

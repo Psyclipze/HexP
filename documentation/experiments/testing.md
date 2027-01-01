@@ -6,36 +6,26 @@
 node --test
 ```
 
-Covers the grid, button and resize hit testing, saved state, the group model,
-snapping, following a resize, docking and blur sharing
+Covers the grid, button and resize hit testing, saved state, the module model,
+the shared layout, snapping, following a resize and docking
 ([`test/`](../../test/)). They do not show whether the real window looks right.
 
 ## End-to-end
 
 ```
-.\node_modules\.bin\electron.cmd e2e\grouping.mjs
+.\node_modules\.bin\electron.cmd e2e\app.mjs
 ```
 
-Runs the real app through grouping, resizing, maximizing, minimizing, closing
-and reopening, with a temporary user-data folder
-([`e2e/grouping.mjs`](../../e2e/grouping.mjs)). The windows appear on screen for
-about half a minute; leave the mouse alone meanwhile.
-
-The shared-host prototype has its own longer visual and frame-sequence test:
-
-```
-.\node_modules\.bin\electron.cmd e2e\shared-host.mjs
-```
-
-It runs for about a minute on the test machine. Set `$env:E2E_FRAMES_ONLY='1'`
-for only the redraw and frame checks (about 20 seconds). The test-only main and
-toolbox are 700 × 500 and 280 × 240 DIP; the backdrop and windows are confined
-to a synthetic 1600 × 1000 DIP region at the top-right. Leave the mouse alone.
-It checks Windows' actual hit testing, the shared blur, outside click-through,
-other-app painting and recorded screen frames. Screenshots are opt-in with
-`E2E_SHOTS`; temporary test data is removed afterwards. The full run starts the
-app a second time to check that the saved formation reopens. For a manual look, run
-`npm run prototype`; this does not replace the normal app entry point.
+Runs the real app with visual and frame-sequence checks
+([`e2e/app.mjs`](../../e2e/app.mjs)), for about a minute on the test machine.
+Set `$env:E2E_FRAMES_ONLY='1'` for only the redraw and frame checks (about 20
+seconds). The test-only main and toolbox are 700 × 500 and 280 × 240 DIP; the
+backdrop and windows are confined to a synthetic 1600 × 1000 DIP region at the
+top-right. Leave the mouse alone. It checks Windows' actual hit testing, the
+shared blur, outside click-through, other-app painting and recorded screen
+frames. Screenshots are opt-in with `E2E_SHOTS`; temporary test data is removed
+afterwards. The full run starts the app a second time to check that the saved
+formation reopens.
 
 ## Test machine
 
@@ -54,14 +44,15 @@ A temporary `.mjs` script outside the project, run with:
    `window-state.json` there with known positions, for example main
    `200,150,500,400` and toolbox `800,160,400,350`. The real saved state stays
    untouched.
-2. Import `electron/main.js`.
-3. Inside `app.whenReady`, replace `screen.getCursorScreenPoint` with a function
-   returning the simulated cursor.
+2. Register an `app.whenReady` handler that replaces
+   `screen.getCursorScreenPoint` with a function returning the simulated cursor.
+3. Then `await import` of `electron/main.js`, before Electron is ready, and do
+   the rest in a second `whenReady` handler.
 4. Drive with
-   `webContents.executeJavaScript("window.electronAPI.startDrag({})")`,
+   `webContents.executeJavaScript("window.electronAPI.startDrag({}, 'main')")`,
    `moveDrag()` and `endDrag()`, or send real events with
    `webContents.sendInputEvent`.
-5. Read the layout with `window.electronAPI.getLayout()` and pass it to
+5. Read the layout with `window.electronAPI.getLayout()` and pass each module to
    `hexCells` to work out where cells and joins are.
 
 The assistant's other scripts were deleted after use.

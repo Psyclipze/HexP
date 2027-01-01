@@ -89,12 +89,6 @@ export function getSavedGroupForMember(groups, memberId) {
   return groups.find((group) => group.members.some((member) => member.id === memberId)) ?? null;
 }
 
-export function getSavedMembersToReopen(group, activeMemberIds) {
-  if (!group) return [];
-  const active = new Set(activeMemberIds);
-  return group.members.filter((member) => !active.has(member.id));
-}
-
 export function saveGroupState(file, groups) {
   try {
     const states = readAll(file);
