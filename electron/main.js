@@ -1,418 +1,624 @@
 import { app, BrowserWindow, ipcMain, screen } from "electron";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { cornerAnchor, hexCells } from "../ui/honeycomb.js";
-import { applyHoneycomb } from "./honeycomb-window.js";
-import { shareBlur } from "./group-blur.js";
+import { fileURLToPath } from "node:url";
+import { cornerAnchor, hexCells, hexCorners, HEX_RADIUS, HEX_WIDTH, notched } from "../ui/honeycomb.js";
 import {
-  createWindowGroupModel, dockOffset, findHexSnap, followResize, resizeRules,
-  SEPARATION_DISTANCE, SEPARATION_GUARD_MS,
-} from "./window-group.js";
-import {
-  getSavedGroupForMember,
-  getSavedMembersToReopen,
-  loadGroupState,
-  saveGroupState,
-} from "./window-state.js";
+  attachModule,
+  formationCells,
+  formationShape,
+  maximizeFormation,
+  moveFormation,
+  pageModules,
+  resizeFormation,
+  restoreForDrag,
+} from "./formation.js";
+import { savedModule, saveHosts, startingModules } from "./host-state.js";
+import { findHexSnap, resizeLayout, screenToGrid, shiftLayout } from "./window-group.js";
+import { createModuleModel } from "./module-model.js";
+import { applyPreview } from "./window-preview.js";
 
-// The windows lie on top of each other, so Chromium would stop painting one while another is dragged.
-app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
-
-// The group forms around this window, and closing it ends the app.
-const LEAD = "main";
-const TOOLBOX_SIZE = { width: 400, height: 350 };
+const require = createRequire(import.meta.url);
+const native = require("../build/Release/hex_blur.node");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const windowGroups = createWindowGroupModel();
-windowGroups.createGroup(LEAD);
-windowGroups.addMember(LEAD, { id: LEAD, position: { q: 0, r: 0 } });
-const windowControllers = new Map();
-const windowNames = new Map();
-const separationGuards = new Map();
-// While the group fills the screen: each member's layout and first cell from before.
-let formation = null;
-// The drag in progress.
-let drag = null;
-let toolbox = null;
+const LEAD = "main";
+const TOOLBOX = "toolbox";
+const MAIN_HOST = "host-main";
+const E2E_MODE = Boolean(process.env.E2E_FOLDER);
+const MAIN_SIZE = E2E_MODE ? { width: 700, height: 500 } : { width: 1000, height: 700 };
+const TOOLBOX_SIZE = E2E_MODE ? { width: 280, height: 240 } : { width: 400, height: 350 };
+const MINIMUM = { width: 200, height: 150 };
+const SNAP_GUARD_MS = 2000;
+const DETACH_DISTANCE = 96;
+
+const model = createModuleModel();
+const hosts = new Map();
+const moduleContent = new Map([
+  [LEAD, { text: "" }],
+  [TOOLBOX, { text: "" }],
+]);
+const snapGuards = new Map();
+let hostSequence = 0;
 let quitting = false;
 
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
+const screens = () => ({
+  minimum: MINIMUM,
+  workAreas: screen.getAllDisplays().map((display) => display.workArea),
+  primary: screen.getPrimaryDisplay().workArea,
+});
 
-function persistGroups() {
+// Saved after every change, because stopping the app from VS Code does not close the windows first.
+function persist() {
   if (quitting) return;
-  const savedLayout = (id) => {
-    if (!formation?.layouts.has(id)) return windowControllers.get(id)?.getLayout() ?? null;
-    return { ...formation.layouts.get(id), maximized: id === LEAD };
+  saveHosts(stateFile(), [...hosts.values()]
+    .map((record) => ({ modules: hostModules(record), restore: record.restore })));
+}
+
+// A host window covers the work area of one display.
+function coverDisplay(record, { workArea }) {
+  const bounds = record.window.getBounds();
+  if (["x", "y", "width", "height"].every((key) => bounds[key] === workArea[key])) return;
+  record.window.setBounds(workArea);
+}
+
+const wholeCells = ({ area, anchor }) => hexCells(area.width, area.height, anchor, area);
+
+function cloneContent(content) {
+  return { ...content };
+}
+
+function gridOrigin(module) {
+  return {
+    x: module.area.x + module.anchor.x + 20,
+    y: module.area.y + module.anchor.y + 23,
   };
-  const groups = [];
-  for (const groupId of new Set(
-    [...windowControllers.keys()].map((id) => windowGroups.getMember(id)?.groupId).filter(Boolean),
-  )) {
-    const group = windowGroups.getGroup(groupId);
-    if (!group || group.memberIds.length < 2) continue;
-    groups.push({
-      id: groupId,
-      members: group.memberIds.map((id) => ({
-        id,
-        position: windowGroups.getMember(id).position,
-        layout: savedLayout(id),
-      })),
-    });
-  }
-  saveGroupState(stateFile(), groups);
 }
 
-// The other windows in the same group.
-function groupedWith(name) {
-  const groupId = windowGroups.getMember(name)?.groupId;
-  if (!groupId) return [];
-  return windowGroups.getGroup(groupId).memberIds
-    .filter((id) => id !== name && windowControllers.has(id))
-    .map((id) => windowControllers.get(id));
+function layoutOf(module) {
+  return { area: module.area, anchor: module.anchor };
 }
 
-function composeBlur(name) {
-  const controller = windowControllers.get(name);
-  if (!controller) return null;
-  const groupId = windowGroups.getMember(name)?.groupId;
-  // The group's order, not the caller's, so that the same window stays the carrier.
-  const members = groupId
-    ? windowGroups.getGroup(groupId).memberIds.map((id) => windowControllers.get(id)).filter(Boolean)
-    : [controller];
-  return shareBlur(members);
+function screenPosition(module, origin) {
+  const [cell] = wholeCells(module);
+  if (!cell) throw new Error(`Module ${module.id} has no visible cells`);
+  return screenToGrid(cell, origin);
 }
 
-// Brings everything that depends on who is joined up to date.
-function refreshFormation() {
-  for (const controller of windowControllers.values()) {
-    // A maximized window leaves room for the others, so its cells change with them.
-    if (controller.isMaximized()) controller.redraw();
-    else controller.refreshFormation();
-  }
-}
-
-const isGuarded = (name) => (separationGuards.get(name) ?? 0) > Date.now();
-
-// Moves the released window onto a nearby window's grid and joins their groups.
-function snapWindow(name) {
-  const controller = windowControllers.get(name);
-  const member = windowGroups.getMember(name);
-  if (controller.isMaximized() || isGuarded(name)) return;
-  for (const [otherName, other] of windowControllers) {
-    const partner = windowGroups.getMember(otherName);
-    // One of the two has to be in a group and the other on its own.
-    if (otherName === name || Boolean(member?.groupId) === Boolean(partner?.groupId) ||
-        other.isMaximized() || isGuarded(otherName)) continue;
-    const snap = findHexSnap(controller.getCells(), other.getCells());
-    if (!snap) continue;
-    const { q, r } = snap.offset;
-    if (partner?.groupId) {
-      windowGroups.addMember(partner.groupId,
-        { id: name, position: { q: partner.position.q + q, r: partner.position.r + r } });
-    } else {
-      windowGroups.addMember(member.groupId,
-        { id: otherName, position: { q: member.position.q - q, r: member.position.r - r } });
-    }
-    controller.shift(snap.dx, snap.dy);
-    controller.save();
-    persistGroups();
-    // Puts the carrier under the others.
-    composeBlur(name)?.raise();
-    refreshFormation();
-    return;
-  }
-}
-
-// A member that leaves the group is no longer restored with the others.
-function leaveFormation(name) {
-  formation?.layouts.delete(name);
-  formation?.cells.delete(name);
-  if (formation && formation.cells.size < 2) formation = null;
-}
-
-// Takes a window out of its group and moves it a little away from the others.
-function separateWindow(name) {
-  const others = groupedWith(name);
-  if (!others.length) return;
-  const controller = windowControllers.get(name);
-  const centre = (cells) => ({
-    x: cells.reduce((sum, cell) => sum + cell.x, 0) / cells.length,
-    y: cells.reduce((sum, cell) => sum + cell.y, 0) / cells.length,
+function hostModules(record) {
+  const formation = model.getFormation(record.formationId);
+  if (!formation) return [];
+  return formation.moduleIds.map((id) => {
+    const module = model.getModule(id);
+    return {
+      id: module.id,
+      ...module.layout,
+      content: module.content,
+      detached: module.detached,
+    };
   });
-  const own = centre(controller.getCells());
-  const rest = centre(others.flatMap((other) => other.getCells()));
-  // Over a maximized window there is only room further into the screen.
-  const away = formation ? -SEPARATION_DISTANCE : SEPARATION_DISTANCE;
-  const dx = own.x - rest.x;
-  const dy = own.y - rest.y;
-  const remaining = windowGroups.getGroup(windowGroups.getMember(name).groupId).memberIds
-    .filter((id) => id !== name);
-  leaveFormation(name);
-  windowGroups.detachMember(name);
-  for (const id of remaining) composeBlur(id);
-  separationGuards.set(name, Date.now() + SEPARATION_GUARD_MS);
-  if (Math.abs(dx) >= Math.abs(dy)) controller.shift(Math.sign(dx) * away, 0);
-  else controller.shift(0, Math.sign(dy) * away);
-  controller.save();
-  persistGroups();
-  refreshFormation();
 }
 
-// The main window takes over the screen and the others move to its edge, on its grid.
-function maximizeFormation() {
-  const lead = windowControllers.get(LEAD);
-  const members = windowGroups.getGroup(LEAD).memberIds.filter((id) => windowControllers.has(id));
-  const leadCells = lead.getCells();
-  const { workArea } = screen.getDisplayMatching(lead.getArea());
-  const [origin] = hexCells(workArea.width, workArea.height, cornerAnchor(workArea.width), workArea);
-  formation = {
-    layouts: new Map(members.map((id) => [id, windowControllers.get(id).getLayout()])),
-    cells: new Map(members.map((id) => [id, windowControllers.get(id).getCells()[0]])),
+function recordModules(record, modules) {
+  const lead = modules.find((module) => module.id === LEAD) ?? modules[0];
+  if (!lead) {
+    if (model.getFormation(record.formationId)?.moduleIds.length) {
+      throw new Error(`Cannot clear non-empty formation ${record.formationId}`);
+    }
+    return;
+  }
+
+  const origin = gridOrigin(lead);
+  model.setFormationOrigin(record.formationId, origin);
+
+  for (const module of modules) {
+    const content = moduleContent.get(module.id) ?? module.content ?? { text: "" };
+    module.content = cloneContent(content);
+    moduleContent.set(module.id, cloneContent(content));
+
+    const current = model.getModule(module.id);
+    if (!current) {
+      model.addModule({
+        id: module.id,
+        hostId: record.id,
+        formationId: record.formationId,
+        position: screenPosition(module, origin),
+        layout: layoutOf(module),
+        content,
+        detached: Boolean(module.detached),
+      });
+    } else if (current.formationId !== record.formationId) {
+      model.transferModule(
+        module.id,
+        record.formationId,
+        screenPosition(module, origin),
+        layoutOf(module),
+        Boolean(module.detached),
+      );
+    }
+
+    model.setModulePlacement(
+      module.id,
+      screenPosition(module, origin),
+      layoutOf(module),
+      Boolean(module.detached),
+    );
+  }
+}
+
+function hostLayout(record) {
+  return {
+    hostId: record.id,
+    modules: pageModules(hostModules(record), record.window.getBounds(), Boolean(record.restore)),
   };
-  for (const other of groupedWith(LEAD)) {
-    const { dx, dy } = dockOffset(leadCells, other.getCells(), origin, workArea);
-    other.shift(dx, dy);
-  }
-  lead.toggleMaximize();
-  composeBlur(LEAD)?.raise();
-  refreshFormation();
-  persistGroups();
 }
 
-// Puts the formation back as it was before maximizing. A dragged member stays where it has been
-// dragged to and the others come to it.
-function restoreFormation(dragged) {
-  const { cells } = formation;
-  formation = null;
-  const lead = windowControllers.get(LEAD);
-  // A dragged main window has already restored itself.
-  if (lead.isMaximized()) lead.toggleMaximize();
-  const offset = { x: 0, y: 0 };
-  if (dragged) {
-    const now = windowControllers.get(dragged).getCells()[0];
-    offset.x = now.x - cells.get(dragged).x;
-    offset.y = now.y - cells.get(dragged).y;
-  }
-  for (const [id, from] of cells) {
-    const controller = windowControllers.get(id);
-    if (id === dragged) continue;
-    const now = controller.getCells()[0];
-    controller.shift(from.x + offset.x - now.x, from.y + offset.y - now.y);
-    controller.save();
-  }
-  composeBlur(LEAD)?.raise();
-  refreshFormation();
-  persistGroups();
-}
+function setupHost(modules, id, options = {}) {
+  const lead = modules.find((module) => module.id === LEAD) ?? modules[0];
+  if (!lead) throw new Error("A host must start with at least one module");
 
-// A grouped window maximizes and restores the whole formation.
-function toggleMaximize(name) {
-  if (!groupedWith(name).length) windowControllers.get(name)?.toggleMaximize();
-  else if (formation) restoreFormation();
-  else maximizeFormation();
-}
-
-function startDrag(name, edges) {
-  const grouped = groupedWith(name).length > 0;
-  let resizing = Object.values(edges).some(Boolean);
-  let target = name;
-  let rules;
-  let followers = [];
-  // A maximized formation can only be dragged out of it.
-  if (grouped && formation) {
-    edges = {};
-    resizing = false;
-  } else if (grouped && resizing) {
-    // Resizing a formation resizes the main window, whichever member's edge is dragged.
-    target = LEAD;
-    const lead = windowControllers.get(LEAD);
-    followers = groupedWith(LEAD).map((controller) => ({ controller, cells: controller.getCells(), dx: 0, dy: 0 }));
-    const { workArea } = screen.getDisplayMatching(lead.getArea());
-    rules = resizeRules(lead.getCells(), followers.map((follower) => follower.cells), workArea);
-  }
-  const controller = windowControllers.get(target);
-  controller.startDrag(edges, rules);
-  const area = controller.getArea();
-  drag = { name, target, resizing, followers, cells: controller.getCells(), start: area, last: area };
-}
-
-function moveDrag() {
-  const controller = windowControllers.get(drag?.target);
-  if (!controller) return;
-  controller.moveDrag();
-  const area = controller.getArea();
-  const { last } = drag;
-  drag.last = area;
-  if (drag.resizing) {
-    const cells = controller.getCells();
-    for (const follower of drag.followers) {
-      const { dx, dy } = followResize(drag.cells, cells, follower.cells);
-      follower.controller.shift(dx - follower.dx, dy - follower.dy);
-      Object.assign(follower, { dx, dy });
-    }
-    return;
-  }
-  const others = groupedWith(drag.target);
-  if (formation && others.length) {
-    const left = drag.target === LEAD
-      ? !controller.isMaximized()
-      : area.x !== drag.start.x || area.y !== drag.start.y;
-    if (left) {
-      restoreFormation(drag.target);
-      drag.last = controller.getArea();
-    }
-    return;
-  }
-  // A size change means a maximized window was just restored, which is not a movement.
-  if (area.width !== last.width || area.height !== last.height) return;
-  const dx = area.x - last.x;
-  const dy = area.y - last.y;
-  if (dx || dy) for (const other of others) other.shift(dx, dy);
-}
-
-function endDrag() {
-  if (!drag) return;
-  const { name, target, resizing, start } = drag;
-  drag = null;
-  const controller = windowControllers.get(target);
-  if (!controller) return;
-  controller.endDrag();
-  const area = controller.getArea();
-  if (!resizing && area.x === start.x && area.y === start.y) return;
-  for (const other of groupedWith(target)) other.save();
-  if (!resizing) snapWindow(name);
-  persistGroups();
-  refreshFormation();
-}
-
-function createWindow(name, defaultSize) {
+  const { workArea } = screen.getDisplayMatching(lead.area);
   const window = new BrowserWindow({
+    x: workArea.x,
+    y: workArea.y,
+    width: workArea.width,
+    height: workArea.height,
+    show: false,
     frame: false,
     transparent: true,
-    backgroundColor: "#00000000",
-    hasShadow: false,
     resizable: false,
-    maximizable: false,
-    show: false,
+    hasShadow: false,
+    backgroundColor: "#00000000",
+    title: "HexP",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
-      nodeIntegration: false,
       contextIsolation: true,
+      nodeIntegration: false,
     },
   });
-  const controller = applyHoneycomb(
+  const handle = window.getNativeWindowHandle();
+
+  const record = {
+    id,
+    formationId: `${id}-formation`,
     window,
-    name,
-    defaultSize,
-    () => composeBlur(name),
-    () => ({
-      neighbours: groupedWith(name).flatMap((other) => other.getCells()),
-      maximized: formation !== null && groupedWith(name).length > 0,
-    }),
-  );
-  windowControllers.set(name, controller);
-  windowNames.set(window, name);
-  window.on("close", () => {
-    if (name !== LEAD || quitting) return;
-    // Saved while still joined, so that the group comes back on the next start.
-    persistGroups();
-    quitting = true;
+    restore: null,
+    drag: null,
+    ready: null,
+    setModules(nextModules) {
+      recordModules(record, nextModules);
+      update();
+    },
+    update,
+  };
+
+  model.createHost(id);
+  model.createFormation(record.formationId, id, gridOrigin(lead));
+  hosts.set(id, record);
+  recordModules(record, modules);
+
+  let blurPoints = null;
+  let readyResolve;
+  let readyReject;
+  let readyToShow = false;
+  let hasDrawn = false;
+  let hasShown = false;
+  let readySignaled = false;
+  let loadFailed = false;
+  record.ready = new Promise((resolve, reject) => {
+    readyResolve = resolve;
+    readyReject = reject;
   });
-  window.once("closed", () => {
-    windowControllers.delete(name);
-    windowNames.delete(window);
-    if (drag?.name === name || drag?.target === name) drag = null;
-    if (quitting) {
-      if (name === LEAD) app.quit();
-      return;
+  const preview = applyPreview(window, native, () => {
+    const cells = formationCells(hostLayout(record).modules);
+    if (!cells.length) return { x: 0, y: 0, width: 0, height: 0 };
+    const xs = cells.map((cell) => cell.x);
+    const ys = cells.map((cell) => cell.y);
+    const bounds = window.getBounds();
+    const left = Math.max(0, Math.floor(Math.min(...xs) - HEX_WIDTH / 2));
+    const top = Math.max(0, Math.floor(Math.min(...ys) - HEX_RADIUS));
+    return {
+      x: left,
+      y: top,
+      width: Math.min(bounds.width, Math.ceil(Math.max(...xs) + HEX_WIDTH / 2)) - left,
+      height: Math.min(bounds.height, Math.ceil(Math.max(...ys) + HEX_RADIUS)) - top,
+    };
+  });
+
+  const maybeReady = () => {
+    if (!readyToShow || !hasDrawn) return;
+    if (!options.deferShow && !hasShown && !window.isDestroyed()) {
+      window.show();
+      hasShown = true;
     }
-    const groupId = windowGroups.getMember(name)?.groupId;
-    leaveFormation(name);
-    windowGroups.removeMember(name);
-    for (const id of windowGroups.getGroup(groupId)?.memberIds ?? []) composeBlur(id);
-    persistGroups();
-    refreshFormation();
-  });
-  // Otherwise clicking one window of a group would leave the rest behind other applications.
-  window.on("focus", () => {
-    const others = groupedWith(name);
-    if (!others.length) return;
-    for (const other of others) other.raise();
-    controller.raise();
-    // Last, as it goes back under the windows it draws the blur for.
-    composeBlur(name)?.raise();
-  });
-  // Joined windows are minimized and restored together, from their buttons or the taskbar.
-  window.on("minimize", () => {
-    for (const other of groupedWith(name)) if (!other.isMinimized()) other.minimize();
-  });
-  window.on("restore", () => {
-    for (const other of groupedWith(name)) if (other.isMinimized()) other.restore();
-  });
-  window.webContents.ipc.on("toggle-maximize", () => toggleMaximize(name));
-  window.webContents.ipc.on("drag-start", (_event, edges) => startDrag(name, edges));
-  window.webContents.ipc.on("drag-move", moveDrag);
-  window.webContents.ipc.on("drag-end", endDrag);
-  window.once("ready-to-show", () => window.show());
-  window.loadFile(path.join(__dirname, "../ui/index.html"), { query: { window: name } }).catch((error) => {
-    console.error(`Could not load ${name} window:`, error);
+    if (!readySignaled) {
+      readySignaled = true;
+      readyResolve(record);
+    }
+  };
+
+  function update() {
+    if (window.isDestroyed()) return;
+    const bounds = window.getBounds();
+    const layout = hostLayout(record);
+    const cells = formationCells(layout.modules);
+    // While dragging the shape stays open, so it cannot clip a honeycomb that the page has not redrawn yet.
+    const rects = record.drag
+      ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
+      : formationShape(layout.modules, cells, bounds.width);
+    window.setShape(notched(rects, bounds.width - 1, bounds.height - 1));
+    window.setTitle(layout.modules.some((module) => module.id === LEAD) ? "HexP" : "HexP - Toolbox");
+    const scale = screen.getDisplayMatching(bounds).scaleFactor;
+    blurPoints = Float32Array.from(cells.flatMap((cell) => hexCorners(cell).flat()), (value) => value * scale);
+    window.webContents.send("honeycomb-layout", layout);
+  }
+
+  window.loadFile(path.join(__dirname, "..", "ui", "index.html"), { query: { window: "host" } }).catch((error) => {
+    console.error(`Could not load host ${id}:`, error);
+    loadFailed = true;
+    readyReject(error);
     if (!window.isDestroyed()) window.close();
   });
-  return window;
+
+  window.on("page-title-updated", (event) => event.preventDefault());
+  window.once("ready-to-show", () => {
+    readyToShow = true;
+    maybeReady();
+  });
+  // The blur follows once the page is about to show the same cells, so they move together. Sending the
+  // layout again from here would make the page redraw without end.
+  window.webContents.ipc.on("honeycomb-drawn", () => {
+    if (!blurPoints) {
+      update();
+      return;
+    }
+    native.update(handle, blurPoints, 6);
+    if (!record.drag) preview.refresh();
+    hasDrawn = true;
+    maybeReady();
+  });
+  window.on("resize", update);
+  window.on("move", update);
+  window.on("maximize", update);
+  window.on("unmaximize", update);
+  window.on("restore", update);
+  window.on("closed", () => {
+    native.remove(handle);
+    hosts.delete(id);
+    if (hostModules(record).length === 0) {
+      model.deleteFormation(record.formationId);
+      model.deleteHost(id);
+    }
+    if (id === MAIN_HOST) app.quit();
+  });
+  window.on("close", () => {
+    if (id === MAIN_HOST) {
+      persist();
+      quitting = true;
+    }
+    if (quitting || loadFailed) return;
+    for (const module of hostModules(record)) {
+      moduleContent.set(module.id, cloneContent(module.content));
+      model.removeModule(module.id);
+    }
+    persist();
+  });
+
+  return record;
 }
 
-function openToolbox() {
-  if (toolbox && !toolbox.isDestroyed()) {
-    if (toolbox.isMinimized()) toolbox.restore();
-    toolbox.focus();
+function findHostForModule(id) {
+  return [...hosts.values()].find((record) => hostModules(record).some((module) => module.id === id));
+}
+
+function getMainHost() {
+  return findHostForModule(LEAD);
+}
+
+// A toolbox that is not open gets its own host, where it last was. It is joined by snapping it to main.
+async function openToolbox() {
+  const existing = findHostForModule(TOOLBOX);
+  if (existing) {
+    if (existing.window.isMinimized()) existing.window.restore();
+    existing.window.show();
+    existing.window.focus();
     return;
   }
-  toolbox = createWindow("toolbox", TOOLBOX_SIZE);
-  toolbox.once("closed", () => {
-    toolbox = null;
+
+  const { module, maximized } = savedModule(stateFile(), TOOLBOX, TOOLBOX_SIZE, screens());
+  const record = setupHost(
+    [{ ...module, detached: true, content: cloneContent(moduleContent.get(TOOLBOX)) }],
+    `host-${++hostSequence}`,
+    { deferShow: true },
+  );
+  if (maximized) maximize(record);
+  else persist();
+  await record.ready;
+  record.window.show();
+  record.window.focus();
+}
+
+function closeModule(record, id) {
+  if (id === LEAD) {
+    app.quit();
+    return;
+  }
+
+  const modules = hostModules(record);
+  const module = modules.find((item) => item.id === id);
+  if (!module) return;
+  moduleContent.set(id, cloneContent(module.content));
+  model.removeModule(id);
+  if (record.restore) record.restore = record.restore.filter((item) => item.id !== id);
+  const remaining = modules.filter((item) => item.id !== id);
+  record.setModules(remaining);
+  if (remaining.length === 0) record.window.close();
+  persist();
+}
+
+async function splitModule(record, id) {
+  // Over a maximized main there is only room further into the screen, and main stays maximized.
+  const away = record.restore ? -DETACH_DISTANCE : DETACH_DISTANCE;
+  const modules = hostModules(record);
+  const module = modules.find((item) => item.id === id);
+  if (!module || id === LEAD || module.detached) return;
+
+  const cells = wholeCells(module);
+  const center = {
+    x: cells.reduce((sum, cell) => sum + cell.x, 0) / cells.length,
+    y: cells.reduce((sum, cell) => sum + cell.y, 0) / cells.length,
+  };
+  const otherCells = modules
+    .filter((item) => item !== module)
+    .flatMap((item) => wholeCells(item));
+  const otherCenter = {
+    x: otherCells.reduce((sum, cell) => sum + cell.x, 0) / otherCells.length,
+    y: otherCells.reduce((sum, cell) => sum + cell.y, 0) / otherCells.length,
+  };
+  const { workArea } = screen.getDisplayMatching(module.area);
+  const horizontal = Math.abs(center.x - otherCenter.x) >= Math.abs(center.y - otherCenter.y);
+  const dx = horizontal ? Math.sign(center.x - otherCenter.x) * away : 0;
+  const dy = horizontal ? 0 : Math.sign(center.y - otherCenter.y) * away;
+  const shifted = shiftLayout(module, dx || (dy ? 0 : away), dy);
+  const clampedX = Math.max(workArea.x, Math.min(shifted.area.x, workArea.x + workArea.width - shifted.area.width));
+  const clampedY = Math.max(workArea.y, Math.min(shifted.area.y, workArea.y + workArea.height - shifted.area.height));
+  const adjusted = shiftLayout(shifted, clampedX - shifted.area.x, clampedY - shifted.area.y);
+  const detached = {
+    ...adjusted,
+    id: module.id,
+    detached: true,
+    content: cloneContent(module.content),
+  };
+
+  const detachedHost = setupHost([detached], `host-${++hostSequence}`, { deferShow: true });
+  try {
+    await detachedHost.ready;
+  } catch (error) {
+    const origin = gridOrigin(hostModules(record).find((item) => item.id === LEAD));
+    model.transferModule(id, record.formationId, screenPosition(module, origin), layoutOf(module), false);
+    detachedHost.setModules([]);
+    if (!detachedHost.window.isDestroyed()) detachedHost.window.close();
+    model.deleteFormation(detachedHost.formationId);
+    model.deleteHost(detachedHost.id);
+    record.update();
+    throw error;
+  }
+
+  if (record.restore) record.restore = record.restore.filter((item) => item.id !== id);
+  record.setModules(hostModules(record).filter((item) => item.id !== id));
+  detachedHost.window.show();
+  detachedHost.window.focus();
+  snapGuards.set(id, Date.now() + SNAP_GUARD_MS);
+  persist();
+}
+
+function joinModule(source, id) {
+  const module = (source.restore ?? hostModules(source)).find((item) => item.id === id);
+  const target = getMainHost();
+  if (!module || !target || source === target) return;
+  if (target.restore) maximize(target);
+
+  const joined = attachModule(hostModules(target), {
+    id,
+    width: module.area.width,
+    height: module.area.height,
+  });
+  const joinedModule = joined.find((item) => item.id === id);
+  joinedModule.detached = false;
+  joinedModule.content = cloneContent(module.content);
+  target.setModules(joined);
+  const remaining = hostModules(source).filter((item) => item.id !== id);
+  source.setModules(remaining);
+  if (remaining.length === 0) source.window.close();
+  target.window.show();
+  target.window.focus();
+  persist();
+}
+
+function screenCells(record) {
+  const bounds = record.window.getBounds();
+  return formationCells(hostLayout(record).modules).map((cell) => ({
+    ...cell,
+    x: cell.x + bounds.x,
+    y: cell.y + bounds.y,
+  }));
+}
+
+function trySnap(source) {
+  const main = getMainHost();
+  const toolbox = findHostForModule(TOOLBOX);
+  if (!main || !toolbox || main === toolbox || main.restore || toolbox.restore) return;
+  if (main.window.isMinimized() || toolbox.window.isMinimized()) return;
+  if ((snapGuards.get(TOOLBOX) ?? 0) > Date.now()) return;
+  const snap = findHexSnap(screenCells(source), screenCells(source === main ? toolbox : main));
+  if (!snap) return;
+
+  // The released one moves onto the other's grid, and both end up in the main host.
+  const move = (record) => (record === source ? moveFormation(hostModules(record), snap.dx, snap.dy)
+    : hostModules(record));
+  const joined = [...move(main), ...move(toolbox)].map((module) => ({ ...module, detached: false }));
+  main.setModules(joined);
+  toolbox.setModules([]);
+  toolbox.window.close();
+  main.window.show();
+}
+
+function beginDrag(record, edges, moduleId) {
+  const modules = hostModules(record);
+  record.drag = {
+    moduleId,
+    // A maximized formation can only be dragged out of it.
+    edges: record.restore && modules.length > 1 ? {} : edges,
+    cursor: screen.getCursorScreenPoint(),
+    modules: modules.map((module) => ({ ...module })),
+    moved: false,
+  };
+}
+
+function resizeModules(modules, edges, dx, dy, workArea) {
+  if (modules.length > 1) {
+    return resizeFormation(modules, edges, dx, dy, MINIMUM, workArea);
+  }
+  const [module] = modules;
+  return [{
+    ...module,
+    ...resizeLayout(module, edges, dx, dy, MINIMUM),
+  }];
+}
+
+function moveDrag(record) {
+  const { drag } = record;
+  if (!drag) return;
+  const point = screen.getCursorScreenPoint();
+  if (!drag.moved && point.x === drag.cursor.x && point.y === drag.cursor.y) return;
+  drag.moved = true;
+
+  const resizing = Object.values(drag.edges).some(Boolean);
+  // Dragging out of maximized restores the sizes; resizing a lone maximized module starts from it.
+  if (record.restore) {
+    if (!resizing) drag.modules = restoreForDrag(record.restore, drag.modules, drag.moduleId, drag.cursor);
+    record.restore = null;
+  }
+
+  const display = screen.getDisplayNearestPoint(point);
+  coverDisplay(record, display);
+  // Keeping the grabbed spot on screen means the modules can always be grabbed again.
+  const { workArea } = display;
+  const dx = Math.min(workArea.x + workArea.width - 1, Math.max(workArea.x, point.x)) - drag.cursor.x;
+  const dy = Math.min(workArea.y + workArea.height - 1, Math.max(workArea.y, point.y)) - drag.cursor.y;
+  const moved = resizing
+    ? resizeModules(drag.modules, drag.edges, dx, dy, workArea)
+    : moveFormation(drag.modules, dx, dy);
+  recordModules(record, moved);
+  record.update();
+}
+
+function endDrag(record) {
+  const { drag } = record;
+  if (!drag) return;
+  record.drag = null;
+  record.update();
+  if (!drag.moved) return;
+  if (!Object.values(drag.edges).some(Boolean)) trySnap(record);
+  persist();
+}
+
+function fillScreen(modules, workArea) {
+  if (modules.some((module) => module.id === LEAD)) return maximizeFormation(modules, workArea);
+  return modules.map((module) => ({ ...module, area: { ...workArea }, anchor: cornerAnchor(workArea.width) }));
+}
+
+const displayOf = (modules) =>
+  screen.getDisplayMatching((modules.find((module) => module.id === LEAD) ?? modules[0]).area);
+
+function maximize(record) {
+  const modules = hostModules(record);
+  if (record.restore) {
+    recordModules(record, record.restore);
+    record.restore = null;
+  } else {
+    record.restore = modules.map((module) => ({ ...module }));
+    recordModules(record, fillScreen(modules, displayOf(modules).workArea));
+  }
+  record.update();
+  persist();
+}
+
+function onDisplayChange() {
+  for (const record of hosts.values()) {
+    const modules = record.restore ?? hostModules(record);
+    if (!modules.length) continue;
+    const display = displayOf(modules);
+    coverDisplay(record, display);
+    if (record.restore) recordModules(record, fillScreen(record.restore, display.workArea));
+    record.update();
+  }
+}
+
+function registerIpc() {
+  ipcMain.on("open-toolbox", () => openToolbox());
+  ipcMain.on("close-module", (event, id) => {
+    const record = findHostForModule(id);
+    if (record) closeModule(record, id);
+  });
+  ipcMain.on("split-module", (event, id) => {
+    const record = findHostForModule(id);
+    if (record) splitModule(record, id).catch((error) => console.error(`Could not split ${id}:`, error));
+  });
+  ipcMain.on("join-module", (event, id) => {
+    const record = findHostForModule(id);
+    if (record) joinModule(record, id);
+  });
+  ipcMain.on("module-content-change", (event, id, content) => {
+    const record = findHostForModule(id);
+    const module = record && hostModules(record).find((item) => item.id === id);
+    if (!module) return;
+    module.content = { ...module.content, ...content };
+    moduleContent.set(id, cloneContent(module.content));
+    model.setModuleContent(id, module.content);
+  });
+  ipcMain.on("window-minimize", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (!record) throw new Error("The minimizing host could not be found");
+    record.window.minimize();
+  });
+  ipcMain.on("toggle-maximize", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (record) maximize(record);
+  });
+  ipcMain.on("drag-start", (event, edges, moduleId) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (record) beginDrag(record, edges, moduleId);
+  });
+  ipcMain.on("drag-move", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (record) moveDrag(record);
+  });
+  ipcMain.on("drag-end", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (record) endDrag(record);
+  });
+  ipcMain.handle("honeycomb-layout", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    return record ? hostLayout(record) : null;
   });
 }
 
-// Opens the saved group again. If its screen is gone, the main window is placed anew and the others
-// follow it.
-function reopenGroup() {
-  const saved = getSavedGroupForMember(loadGroupState(stateFile()), LEAD);
-  if (!saved) return;
-  const lead = windowControllers.get(LEAD);
-  const savedLead = saved.members.find((member) => member.id === LEAD);
-  windowGroups.moveMember(LEAD, savedLead.position);
-  const from = savedLead.layout?.area;
-  lead.applyLayout(savedLead.layout && { ...savedLead.layout, maximized: false });
-  const offset = from ? { x: lead.getArea().x - from.x, y: lead.getArea().y - from.y } : { x: 0, y: 0 };
-  for (const member of getSavedMembersToReopen(saved, [LEAD])) {
-    if (member.id !== "toolbox") continue;
-    windowGroups.addMember(LEAD, member);
-    openToolbox();
-    const { layout } = member;
-    windowControllers.get(member.id).applyLayout(layout && {
-      ...layout,
-      area: { ...layout.area, x: layout.area.x + offset.x, y: layout.area.y + offset.y },
-    });
-  }
-  if (savedLead.layout?.maximized && groupedWith(LEAD).length) maximizeFormation();
-  else refreshFormation();
-}
-
-function createMainWindow() {
-  const main = createWindow(LEAD);
-  main.webContents.ipc.on("open-toolbox", openToolbox);
-  reopenGroup();
-}
-
-ipcMain.on("window-close", (event) => BrowserWindow.fromWebContents(event.sender)?.close());
-ipcMain.on("window-minimize", (event) => BrowserWindow.fromWebContents(event.sender)?.minimize());
-ipcMain.on("separate-window", (event) => {
-  const name = windowNames.get(BrowserWindow.fromWebContents(event.sender));
-  if (name) separateWindow(name);
+app.whenReady().then(() => {
+  registerIpc();
+  screen.on("display-metrics-changed", onDisplayChange);
+  const { modules, maximized } = startingModules(stateFile(),
+    { [LEAD]: MAIN_SIZE, [TOOLBOX]: TOOLBOX_SIZE }, screens());
+  const main = setupHost(modules.map((module) =>
+    ({ ...module, content: cloneContent(moduleContent.get(module.id)), detached: false })), MAIN_HOST);
+  if (maximized) maximize(main);
 });
-
-app.whenReady().then(createMainWindow);
 
 app.on("before-quit", () => {
+  persist();
   quitting = true;
 });
-app.on("window-all-closed", () => app.quit());
+
+app.on("window-all-closed", () => {
+  if (!E2E_MODE) app.quit();
+});
