@@ -13,7 +13,7 @@ class Element {
 
   setAttribute(name, value) { this.attributes[name] = value; }
   getAttribute(name) { return this.attributes[name]; }
-  append(child) { this.children.push(child); }
+  append(...children) { this.children.push(...children); }
   replaceChildren(fragment) { this.children = fragment.children; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   setPointerCapture() {}
@@ -21,7 +21,121 @@ class Element {
     this.elements ??= {};
     return this.elements[selector] ??= new Element();
   }
+  cloneNode() { return new Element(); }
+  removeAttribute(name) { delete this.attributes[name]; }
+  remove() { this.removed = true; }
 }
+
+test("a shared host draws its modules as one surface with their own buttons", async () => {
+  const saved = {
+    document: globalThis.document,
+    window: globalThis.window,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  };
+  const elements = new Map();
+  const body = new Element();
+  const added = [];
+  body.append = (element) => added.push(element);
+  const frames = [];
+  const module = (id, x, width) =>
+    ({
+      id, width, height: 240, anchor: { x: 0, y: 0 }, offset: { x, y: 30 }, maximized: false,
+      content: { text: id === "toolbox" ? "remembered" : "" },
+    });
+  // Even rows meet at x = 260; the odd rows of the toolbox start half a cell earlier to fill the join.
+  const main = module("main", 20, 240);
+  const toolbox = { ...module("toolbox", 240, 240), anchor: { x: 20, y: 0 } };
+  let onLayout;
+  const starts = [];
+  const closed = [];
+  const split = [];
+  const updates = [];
+  globalThis.document = {
+    body,
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, new Element());
+      return elements.get(id);
+    },
+    createElement: () => new Element(),
+    createElementNS: () => new Element(),
+    createDocumentFragment: () => new Element(),
+  };
+  globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.window = {
+    location: { search: "?window=host" },
+    electronAPI: {
+      onLayout: (callback) => { onLayout = callback; },
+      getLayout: async () => ({ modules: [main, toolbox] }),
+      drawn() {},
+      startDrag: (edges, id) => starts.push({ edges, id }),
+      moveDrag() {},
+      endDrag() {},
+      closeModule: (id) => closed.push(id),
+      splitModule: (id) => split.push(id),
+      joinModule() {},
+      updateModuleContent: (id, content) => updates.push({ id, content }),
+    },
+  };
+  const pointer = (name, x, y, target) =>
+    body.listeners[name]({ clientX: x, clientY: y, button: 0, pointerId: 1, target });
+  const press = (x, y, target) => {
+    const count = starts.length;
+    pointer("pointerdown", x, y, target);
+    if (starts.length === count) return null;
+    body.listeners.lostpointercapture();
+    return starts.at(-1);
+  };
+  const edgeNames = ({ edges }) => Object.keys(edges).filter((edge) => edges[edge]);
+
+  try {
+    await import("../ui/renderer.js?host");
+    await Promise.resolve();
+    const cells = [main, toolbox].flatMap(({ width, height, anchor, offset }) =>
+      hexCells(width, height, anchor, offset));
+    assert.equal(elements.get("honeycomb-cells").children.length, cells.length);
+
+    // Toolbox, minimize, maximize and close for main; split, minimize, maximize and close for the toolbox.
+    const buttons = added.filter((element) => element.listeners.click);
+    assert.equal(buttons.length, 8);
+    assert.ok(buttons.every((button) => !button.hidden && parseFloat(button.style.top) === 30));
+    buttons[4].listeners.click();
+    assert.deepEqual(split, ["toolbox"]);
+    const toolboxContent = added.find((element) =>
+      element.className === "module-content" && element.children[1]?.getAttribute("aria-label") === "toolbox text");
+    assert.equal(toolboxContent.children[1].value, "remembered");
+    toolboxContent.children[1].value = "preserved";
+    toolboxContent.children[1].listeners.input();
+    assert.deepEqual(updates, [{ id: "toolbox", content: { text: "preserved" } }]);
+    buttons.at(-1).listeners.click();
+    assert.deepEqual(closed, ["toolbox"]);
+
+    const y = main.offset.y + 150;
+    assert.equal(press(250, y).id, "main");
+    assert.deepEqual(edgeNames(starts.at(-1)), [], "the join resized from the main side");
+    assert.equal(press(272, y).id, "toolbox");
+    assert.deepEqual(edgeNames(starts.at(-1)), [], "the join resized from the toolbox side");
+    assert.deepEqual(edgeNames(press(24, y)), ["left"]);
+    assert.deepEqual(edgeNames(press(476, y)), ["right"]);
+    assert.equal(press(100, 120, { closest: () => ({}) }), null, "typing in a module dragged the window");
+
+    // The tilt under the pointer reaches the tiles of both modules, and adds no second outline.
+    const paths = () => elements.get("honeycomb-cells").children.map((path) => path.getAttribute("d"));
+    const flat = paths();
+    pointer("pointermove", 260, y);
+    for (let time = 16; frames.length && time < 3000; time += 16) frames.shift()(time);
+    const moved = paths().flatMap((path, index) => (path === flat[index] ? [] : [cells[index].x]));
+    assert.ok(moved.some((x) => x < 250) && moved.some((x) => x > 270), "the tilt stopped at the join");
+
+    onLayout({ modules: [main] });
+    assert.ok(buttons.slice(-3).every((button) => button.removed), "closed module kept its buttons");
+    assert.equal(elements.get("honeycomb-cells").children.length,
+      hexCells(main.width, main.height, main.anchor, main.offset).length);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
 
 test("window buttons and hover tilt work during layout changes", async () => {
   const saved = {

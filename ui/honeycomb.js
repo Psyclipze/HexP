@@ -31,6 +31,14 @@ export function hexCells(width, height, anchor = { x: 0, y: 0 }, offset = { x: 0
   return cells;
 }
 
+// The cells a module shows. Maximized, it also takes those cut off at its edges and leaves the taken
+// ones, which belong to other modules, free.
+export function moduleCells({ width, height, anchor, offset, maximized }, taken = [], partial = maximized) {
+  const cells = hexCells(width, height, anchor, offset, partial);
+  if (!maximized) return cells;
+  return cells.filter((cell) => !taken.some((other) => Math.hypot(other.x - cell.x, other.y - cell.y) < HEX_RADIUS));
+}
+
 // The anchor that puts a whole cell exactly in the top-right corner.
 export function cornerAnchor(width) {
   return { x: width % HEX_WIDTH, y: 0 };

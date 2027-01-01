@@ -8,9 +8,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
   drawn: () => ipcRenderer.send("honeycomb-drawn"),
   minimizeWindow: () => ipcRenderer.send("window-minimize"),
   openToolbox: () => ipcRenderer.send("open-toolbox"),
+  splitModule: (module) => ipcRenderer.send("split-module", module),
+  joinModule: (module) => ipcRenderer.send("join-module", module),
   separateWindow: () => ipcRenderer.send("separate-window"),
+  closeModule: (module) => ipcRenderer.send("close-module", module),
+  updateModuleContent: (module, content) => ipcRenderer.send("module-content-change", module, content),
   toggleMaximize: () => ipcRenderer.send("toggle-maximize"),
-  startDrag: (edges) => ipcRenderer.send("drag-start", edges),
+  // The module is the one grabbed, in a window that hosts several.
+  startDrag: (edges, module) => ipcRenderer.send("drag-start", edges, module),
   moveDrag: () => ipcRenderer.send("drag-move"),
   endDrag: () => ipcRenderer.send("drag-end"),
 });

@@ -12,6 +12,18 @@
       "args": ["."],
       "cwd": "${workspaceFolder}",
       "outputCapture": "std"
+    },
+    {
+      "name": "HexP shared host prototype",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
+      "windows": {
+        "runtimeExecutable": "${workspaceFolder}/node_modules/electron/dist/electron.exe"
+      },
+      "args": ["electron/shared-host.js"],
+      "cwd": "${workspaceFolder}",
+      "outputCapture": "std"
     }
   ]
 }

@@ -28,8 +28,9 @@ or to offer another way to configure their relationship is **undecided**. Make
 that decision after proving the hosting approach.
 
 The current app still uses separate native windows, even when they are joined.
-The hybrid design is a plan, not an implemented feature. See the
-[hybrid roadmap](hybrid-hosting-roadmap.md) for the migration and verification.
+A two-module shared-host prototype is available separately, but the hybrid
+design is not integrated. See the [hybrid roadmap](hybrid-hosting-roadmap.md)
+for the migration and verification.
 
 ## Browser functionality
 

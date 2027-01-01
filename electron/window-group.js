@@ -59,6 +59,40 @@ export function resizedLength(size, delta, minimum, { step = 1, room = Infinity 
   return size + Math.ceil(count * step);
 }
 
+// The area and anchor after dragging the given edges by (dx, dy).
+export function resizeLayout({ area, anchor }, edges, dx, dy, minimum, rules = {}) {
+  let { x, y, width, height } = area;
+  if (edges.right) width = resizedLength(width, dx, minimum.width, rules.right);
+  if (edges.bottom) height = resizedLength(height, dy, minimum.height, rules.bottom);
+  if (edges.left) {
+    const next = resizedLength(width, -dx, minimum.width, rules.left);
+    x += width - next;
+    width = next;
+  }
+  if (edges.top) {
+    const next = resizedLength(height, -dy, minimum.height, rules.top);
+    y += height - next;
+    height = next;
+  }
+  // Moving the left or top edge must not drag the cells along with it.
+  return {
+    area: { x, y, width, height },
+    anchor: { x: anchor.x - (x - area.x), y: anchor.y - (y - area.y) },
+  };
+}
+
+// Moves the cells by any distance. The area stays in whole pixels and the anchor takes up the rest.
+export function shiftLayout({ area, anchor }, dx, dy) {
+  const place = (position, start, delta) => {
+    const origin = position + start + delta;
+    const next = Math.round(origin - Math.round(start));
+    return [next, origin - next];
+  };
+  const [x, anchorX] = place(area.x, anchor.x, dx);
+  const [y, anchorY] = place(area.y, anchor.y, dy);
+  return { area: { ...area, x, y }, anchor: { x: anchorX, y: anchorY } };
+}
+
 // How far a member moves when the main member's cells change from before to after. It goes with the
 // edge it lies beyond, and slides along the join if the main member no longer reaches it.
 export function followResize(before, after, other) {

@@ -1,9 +1,10 @@
 # Hybrid hosting roadmap
 
-Status: **direction chosen; shared-host prototype not built or verified**.
-The running app still groups separate native windows. The goal is to host
-attached modules together in one native window and give detached modules their
-own native hosts, without losing the hexagonal style or their identity.
+Status: **shared-host prototype and basic split/rejoin verified; the user's
+visual review is only partly done**. The current app still groups separate native windows.
+The separate prototype hosts an attached main area and toolbox in one native
+window and can move the toolbox to an independent host and back; it is not
+integrated into the app.
 
 This roadmap replaces the separate-window grouping roadmap. Checks from that
 roadmap are carried forward where applicable, but results for the current
@@ -31,38 +32,45 @@ dead ends remain in [experiments/grouping.md](./experiments/grouping.md) and
 
 - [x] Record the separate-window baseline, including the unresolved visible
   maximize overlap, in [grouping experiments](./experiments/grouping.md).
-- [ ] Prototype a main area and toolbox in one native host, with separate
+- [x] Prototype a main area and toolbox in one native host, with separate
   module identities and contents, using the existing grid and visual style
   where practical.
-- [ ] Derive the formation outline, shape, blur and hit regions from the same
+- [x] Derive the formation outline, shape, blur and hit regions from the same
   layout. Verify that clicks outside the shape reach what is behind it.
-- [ ] Check the shared blur over a patterned backdrop, continuous hover tilt
+- [x] Check the shared blur over a patterned backdrop, continuous hover tilt
   and no double-bright outline at the join.
-- [ ] Verify controls and input on both sides of the join, including pointer
+- [x] Verify controls and input on both sides of the join, including pointer
   capture and exposed resize edges.
-- [ ] Test movement and resizing with frame sequences, including start and
+- [x] Test movement and resizing with frame sequences, including start and
   end. Keep the existing work-area host strategy as the initial baseline;
   changing native bounds previously caused flicker.
-- [ ] Verify that other applications continue painting while the host is
+- [x] Verify that other applications continue painting while the host is
   dragged and maximized.
 - [ ] Record measurements, failures and limitations in the relevant
   experiments; review the visible result before proceeding.
 
+Prototype entry point: `npm run prototype` or the VS Code launch configuration
+**HexP shared host prototype**. The recorded checks and current limits are in
+[shared-host experiments](./experiments/shared-host.md).
+
 **Gate:** Demonstrate a touching, moving and resizing formation with correct
 input, no unintended gaps or overlapping cells, seamless blur and no visible
-transition blink. Still images alone do not prove the absence of flicker.
+transition blink. The frame checks for movement, resizing and maximize/restore
+pass. The gap the user saw while dragging was in the normal app; in the
+prototype it seemed to be gone when they tried it. The rest of their visual
+review is outstanding. Still images alone do not prove the absence of flicker.
 
 ## 1. Module and formation model
 
-- [ ] Represent hosts, formations, modules and their stable identities
+- [x] Represent hosts, formations, modules and their stable identities
   independently of native window handles and rendering.
-- [ ] Define tile ownership, module contents, grid coordinates, screen
+- [x] Define tile ownership, module contents, grid coordinates, screen
   coordinates, origins and rounding. Preserve alignment at fractional pixels.
 - [ ] Keep the model usable for individual tiles and tile groups later without
   requiring tile movement in this stage.
 - [ ] Define valid placements and collision rules, including multiple
   candidates and formations with more than two modules.
-- [ ] Unit-test membership, identity, ownership, coordinate conversions,
+- [x] Unit-test membership, identity, ownership, coordinate conversions,
   geometry, negative coordinates, rounding and shared corners.
 
 ## 2. Attach and detach
@@ -85,10 +93,15 @@ transition blink. Still images alone do not prove the absence of flicker.
 **Gate:** A real main/toolbox pair can repeatedly attach and detach with the
 agreed appearance and behavior, not just pass model tests.
 
+**Verified so far:** The prototype splits the toolbox to a separate host,
+retains its input value, and rejoins it through the Join control or by dragging
+the toolbox or main next to the other. All-direction snapping, transition-frame
+sequences and focus transfer remain open.
+
 ## 3. Formation actions and lifecycle
 
 - [ ] Move a formation from either module and raise it together.
-- [ ] Resize through exposed edges and corners; internal joins must not become
+- [x] Resize through exposed edges and corners; internal joins must not become
   resize edges. Keep the toolbox's size and identity when resizing the main
   area, as in the current behavior, unless the behavior is changed explicitly.
 - [ ] Maximize the formation: the toolbox retains its size and docks on its
@@ -99,7 +112,7 @@ agreed appearance and behavior, not just pass model tests.
   screen edges.
 - [ ] Minimize and restore an attached formation together, including from the
   taskbar. Detached hosts remain independent.
-- [ ] Closing a secondary module closes only it. At least one main window must
+- [x] Closing a secondary module closes only it. At least one main window must
   remain: closing the last main window closes all windows and ends the app.
 - [ ] Test outer edges and corners, minimum sizes, controls, maximize/restore
   cycles, closing each member, focus and taskbar behavior, with real input as
@@ -111,16 +124,26 @@ agreed appearance and behavior, not just pass model tests.
   alignment and the information needed to restore a maximized formation.
 - [ ] Save after joining, separating, closing, moving and resizing, not just
   at shutdown.
-- [ ] Closing a secondary module updates saved membership; closing the last
+- [x] Closing a secondary module updates saved membership; closing the last
   main window preserves its saved formation for the next start.
 - [ ] Reopen saved formations without duplicate modules; opening a member of a
   saved group should reopen the group. The current app only starts through the
   main window, so reopening through other members has not been verified.
-- [ ] Preserve compatibility with existing standalone and group state files.
+- [x] Preserve compatibility with existing standalone and group state files.
   Validate saved data with explicit errors and handle missing displays.
 - [ ] Test old ungrouped state, joined and detached state, closing a member,
   maximized state, repeated open requests, interrupted runs and a missing
   display. Use isolated temporary user data.
+
+## Replacing the separate-window app
+
+- [x] Give the prototype the app's behaviour: saving and reopening, the toolbox
+  opening on its own, snapping either way, and dragging and separating while
+  maximized.
+- [ ] The user has tried the prototype and accepts it in place of the app.
+- [ ] Make the shared host the app's entry point, carrying over saved windows.
+- [ ] Remove the separate-window code, its test and the unused page paths, and
+  update the documentation.
 
 ## 5. Browser content and module dependencies
 

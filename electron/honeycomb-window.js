@@ -5,7 +5,7 @@ import {
   cellShape, cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexCorners, hexShape, notched,
 } from "../ui/honeycomb.js";
 import { loadWindowState, placeArea, saveWindowState } from "./window-state.js";
-import { resizedLength } from "./window-group.js";
+import { resizeLayout, shiftLayout } from "./window-group.js";
 import { applyPreview } from "./window-preview.js";
 
 const native = createRequire(import.meta.url)("../build/Release/hex_blur.node");
@@ -136,17 +136,8 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     update();
   };
 
-  // Moves the cells by any distance. The area stays in whole pixels and the anchor takes up the rest.
   const shift = (dx, dy) => {
-    const place = (position, start, delta) => {
-      const origin = position + start + delta;
-      const next = Math.round(origin - Math.round(start));
-      return [next, origin - next];
-    };
-    const [x, anchorX] = place(area.x, anchor.x, dx);
-    const [y, anchorY] = place(area.y, anchor.y, dy);
-    area = { ...area, x, y };
-    anchor = { x: anchorX, y: anchorY };
+    ({ area, anchor } = shiftLayout({ area, anchor }, dx, dy));
     coverDisplay(screen.getDisplayMatching(area));
     update();
   };
@@ -215,32 +206,12 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     const { workArea } = display;
     const dx = Math.min(workArea.x + workArea.width - 1, Math.max(workArea.x, point.x)) - drag.cursor.x;
     const dy = Math.min(workArea.y + workArea.height - 1, Math.max(workArea.y, point.y)) - drag.cursor.y;
-    const { left, right, top, bottom } = drag.edges;
-    let { x, y, width, height } = drag.area;
-    if (!left && !right && !top && !bottom) {
-      area = { x: x + dx, y: y + dy, width, height };
-      update();
-      return;
+    if (!Object.values(drag.edges).some(Boolean)) {
+      area = { ...drag.area, x: drag.area.x + dx, y: drag.area.y + dy };
+    } else {
+      ({ area, anchor } = resizeLayout(drag, drag.edges, dx, dy, { width: MIN_WIDTH, height: MIN_HEIGHT },
+        drag.rules));
     }
-    const { rules } = drag;
-    if (right) width = resizedLength(width, dx, MIN_WIDTH, rules.right);
-    if (bottom) height = resizedLength(height, dy, MIN_HEIGHT, rules.bottom);
-    if (left) {
-      const next = resizedLength(width, -dx, MIN_WIDTH, rules.left);
-      x += width - next;
-      width = next;
-    }
-    if (top) {
-      const next = resizedLength(height, -dy, MIN_HEIGHT, rules.top);
-      y += height - next;
-      height = next;
-    }
-    // Moving the left or top edge must not drag the cells along with it.
-    anchor = {
-      x: drag.anchor.x - (x - drag.area.x),
-      y: drag.anchor.y - (y - drag.area.y),
-    };
-    area = { x, y, width, height };
     update();
   };
 

@@ -30,13 +30,24 @@ npm start
 
 In VS Code, press F5 to launch. Closing the window ends the debug session. In a workspace that also contains Zenigma, first pick *HexP Browser (Electron)* in the Run and Debug view.
 
+## Shared-host prototype
+
+The hybrid-hosting prototype is separate from the normal app and does not
+change its saved state. Run it with `npm run prototype`, or choose **HexP
+shared host prototype** in VS Code. Joined modules share one hexagonal host; the
+toolbox button opens the toolbox on its own, and it joins when released next to
+the main area. See
+[the roadmap](documentation/hybrid-hosting-roadmap.md) for what is verified and
+what remains.
+
 ## Window appearance
 
 Requirements, solutions and their state are in [documentation/README.md](documentation/README.md).
 What has been tried, and why the window works this way, is in [documentation/tried-ideas.md](documentation/tried-ideas.md), with details in [documentation/experiments/](documentation/experiments/).
-The chosen future direction is a shared host for attached modules and separate
-hosts for detached modules. It is not implemented yet; the steps and test gates
-are in [documentation/hybrid-hosting-roadmap.md](documentation/hybrid-hosting-roadmap.md).
+The chosen direction is a shared host for attached modules and separate hosts
+for detached modules. The shared-host prototype is separate from the current
+app; the steps and test gates are in
+[documentation/hybrid-hosting-roadmap.md](documentation/hybrid-hosting-roadmap.md).
 
 - `ui/honeycomb.js` defines the cells (`HEX_WIDTH` sets their size); the window outline, blur and drawn lines all follow it.
 - `native/hex_blur.cpp` draws the Windows blur clipped to the cells. Its strength is set by Windows.

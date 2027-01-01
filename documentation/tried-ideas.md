@@ -67,10 +67,11 @@ stay put on screen.
 Details: [experiments/grouping.md](./experiments/grouping.md).
 
 The current implementation uses one window per member, each covering the work
-area; a group moves their honeycombs together. A shared native host has not
-been tried. The chosen future direction is hybrid hosting; see the
+area; a group moves their honeycombs together. A separate shared-host prototype
+now hosts a main area and toolbox together; it is not integrated into the
+current app. See [shared-host experiments](./experiments/shared-host.md) and the
 [roadmap](./hybrid-hosting-roadmap.md). Results below are for separate windows,
-not proof that the hybrid design works.
+not proof of attach/detach between hosts.
 
 **Works:**
 
@@ -117,6 +118,30 @@ out. The user still sees the toolbox overlapping the main window.
 
 **Not checked yet:** flicker in frame sequences, several displays and display
 scaling.
+
+## Shared-host prototype (in progress)
+
+Details: [experiments/shared-host.md](./experiments/shared-host.md).
+
+**Works in the separate prototype:** the main area and toolbox share one native
+host; their cells, shape, blur, controls, and hit regions use a common layout.
+Input on either side, exposed resize edges, split/rejoin with live text
+preserved, movement, resizing, maximize and restore, patterned blur, and the
+outline at the join passed automated Windows/Electron checks, as did the
+recorded transition frames. See [shared-host experiments](./experiments/shared-host.md).
+
+**Failed:** updating the shape and blur before the page had drawn opened a gap
+while dragging, and answering `honeycomb-drawn` with a new layout redrew
+without end. Keep the shape open while dragging and move the blur on
+`honeycomb-drawn`, as the separate-window app does.
+
+**Not built or verified:** detaching a multi-module formation, preserving focus
+through host transitions, saving module contents, cross-display hosting, and
+taskbar/Alt+Tab behavior with multiple modules. The normal app is still the
+separate-window implementation.
+
+Dragging keeps the cursor inside the work area, so a test's simulated cursor
+has to start inside its test region, or moves come out wrong.
 
 ## Close button in the corner cell
 

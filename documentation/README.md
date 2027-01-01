@@ -18,18 +18,20 @@ State: **Done** works as required, **Partly** has known gaps, **Open** is not
 built. What has only been checked in part is listed
 [further down](#not-verified).
 
-The tables describe the **current separate-window implementation**, not the
-chosen hybrid design. Attached modules sharing one host and detached modules
-having their own host are planned and unverified; see the
-[hybrid roadmap](./hybrid-hosting-roadmap.md).
+The existing app still uses separate native windows. A separate shared-host
+prototype has an attached main area and toolbox, split/rejoin, and saving and
+reopening; it is not integrated into the app. Its automated checks pass; the
+user has only checked dragging. See the
+[hybrid roadmap](./hybrid-hosting-roadmap.md)
+and [shared-host experiment](./experiments/shared-host.md).
 
 ### Planned hybrid hosting
 
 | Requirement | Planned solution | State |
 | --- | --- | --- |
-| Attached modules behave as one window | One native host per attached formation | Open (not prototyped) |
-| Detached modules can be independent windows | A separate native host for a detached module | Open (not prototyped) |
-| Modules retain identity and contents across attach/detach | Host-independent module and formation model | Open (live-state preservation unverified) |
+| Attached modules behave as one window | One native host per attached formation | Partly (two-module prototype verified; not integrated) |
+| Detached modules can be independent windows | A separate native host for a detached module | Partly (one-module split/rejoin prototype verified; not integrated) |
+| Modules retain identity and contents across attach/detach | Host-independent module and formation model | Partly (live input value survives tested split/rejoin; membership and layouts are saved, contents are not; focus unverified) |
 | Related modules can communicate, including when detached | Group restriction or explicit configuration; decide after the prototype | Open (undecided) |
 | Browser functionality and untrusted content | Use Zenigma as a reference; review security and evaluate embedding | Open (not audited or implemented in HexP) |
 
@@ -91,6 +93,8 @@ having their own host are planned and unverified; see the
   maximizing; the individual checks of minimizing, reopening and closing use a
   simulated cursor and system commands.
 - Flicker in frame sequences when snapping, separating, resizing and maximizing.
+- In the hybrid prototype, anything beyond the user's brief check of dragging.
+  In the normal app, a gap opens between joined windows while dragging.
 - Several displays and display scaling other than 100%.
 - Speed of a maximized window (about 3,300 tiles) and of dragging a group.
 - A packaged `.exe` on a second computer.

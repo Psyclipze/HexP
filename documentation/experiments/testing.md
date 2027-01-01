@@ -21,6 +21,22 @@ and reopening, with a temporary user-data folder
 ([`e2e/grouping.mjs`](../../e2e/grouping.mjs)). The windows appear on screen for
 about half a minute; leave the mouse alone meanwhile.
 
+The shared-host prototype has its own longer visual and frame-sequence test:
+
+```
+.\node_modules\.bin\electron.cmd e2e\shared-host.mjs
+```
+
+It runs for about a minute on the test machine. Set `$env:E2E_FRAMES_ONLY='1'`
+for only the redraw and frame checks (about 20 seconds). The test-only main and
+toolbox are 700 × 500 and 280 × 240 DIP; the backdrop and windows are confined
+to a synthetic 1600 × 1000 DIP region at the top-right. Leave the mouse alone.
+It checks Windows' actual hit testing, the shared blur, outside click-through,
+other-app painting and recorded screen frames. Screenshots are opt-in with
+`E2E_SHOTS`; temporary test data is removed afterwards. The full run starts the
+app a second time to check that the saved formation reopens. For a manual look, run
+`npm run prototype`; this does not replace the normal app entry point.
+
 ## Test machine
 
 Windows build 26300, one display of 3440 × 1440 (work area 3440 × 1392), 100%
