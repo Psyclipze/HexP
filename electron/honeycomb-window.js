@@ -1,8 +1,11 @@
 import { app, screen } from "electron";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexCorners, hexShape } from "../ui/honeycomb.js";
+import {
+  cellShape, cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexCorners, hexShape, notched,
+} from "../ui/honeycomb.js";
 import { loadWindowState, placeArea, saveWindowState } from "./window-state.js";
+import { resizedLength } from "./window-group.js";
 import { applyPreview } from "./window-preview.js";
 
 const native = createRequire(import.meta.url)("../build/Release/hex_blur.node");
@@ -17,8 +20,10 @@ const MIN_HEIGHT = 150;
 // The name is what the window's position and size are remembered under.
 // onChange is called when the cells have been redrawn or the window is minimized or restored, so that
 // a group can bring its shared blur up to date.
+// getFormation returns the cells of the other group members, in screen coordinates, and whether the
+// group fills the screen. A maximized window leaves room for those cells.
 export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH, height: START_HEIGHT },
-  onChange = () => {}) {
+  onChange = () => {}, getFormation = () => ({ neighbours: [], maximized: false })) {
   const handle = window.getNativeWindowHandle();
   const { webContents } = window;
   const stateFile = path.join(app.getPath("userData"), "window-state.json");
@@ -55,6 +60,15 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     { ...(restore ?? { area, anchor }), maximized: restore !== null });
 
 
+  // The other members' cells are passed on in window coordinates.
+  const formation = () => {
+    const bounds = window.getBounds();
+    const { neighbours, maximized } = getFormation();
+    return {
+      neighbours: neighbours.map(({ x, y }) => ({ x: x - bounds.x, y: y - bounds.y })),
+      formationMaximized: maximized,
+    };
+  };
   const layout = () => {
     const bounds = window.getBounds();
     return {
@@ -63,15 +77,17 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
       anchor,
       offset: { x: area.x - bounds.x, y: area.y - bounds.y },
       maximized: restore !== null,
+      ...formation(),
     };
   };
   // The shape limits where clicks land and also what is blurred. While dragging it stays open, so it
   // cannot clip a honeycomb that the page has not redrawn yet.
   const applyShape = () => {
-    const bounds = window.getBounds();
-    window.setShape(drag
-      ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
-      : [...shape, ...borrowed.flatMap((other) => other.getDrawn()?.shape ?? [])]);
+    const { width, height } = window.getBounds();
+    const rects = drag
+      ? [{ x: 0, y: 0, width, height }]
+      : [...shape, ...borrowed.flatMap((other) => other.getDrawn()?.shape ?? [])];
+    window.setShape(notched(rects, width - 1, height - 1));
   };
   const drawBlur = () => {
     if (!drawn) return;
@@ -79,14 +95,24 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     native.update(handle, Float32Array.from(parts.flatMap((part) => [...part.points])), 6);
   };
   const update = () => {
-    const { width, height, offset, maximized } = layout();
+    const { width, height, offset, maximized, neighbours } = layout();
     const bounds = window.getBounds();
     const scale = screen.getDisplayMatching(bounds).scaleFactor;
-    const cells = hexCells(width, height, anchor, offset, maximized);
+    const taken = maximized ? neighbours : [];
+    const cells = hexCells(width, height, anchor, offset, maximized)
+      .filter((cell) => !taken.some((other) => Math.hypot(other.x - cell.x, other.y - cell.y) < HEX_RADIUS));
     const points = cells.flatMap((cell) => hexCorners(cell).flat());
     blurPoints = Float32Array.from(points, (value) => value * scale);
     const whole = { ...offset, width, height };
-    shape = maximized ? [whole] : hexShape(width, height, anchor, offset);
+    if (!maximized) shape = hexShape(width, height, anchor, offset);
+    else if (!taken.length) shape = [whole];
+    else {
+      // Cut-off cells reach past the area.
+      shape = cellShape(cells, whole.y, whole.y + height - 1).map((rect) => {
+        const x = Math.max(rect.x, whole.x);
+        return { ...rect, x, width: Math.min(rect.x + rect.width, whole.x + width) - x };
+      }).filter((rect) => rect.width > 0);
+    }
     applyShape();
     if (!drag && cells.length) {
       const xs = cells.map((cell) => cell.x);
@@ -124,46 +150,26 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     coverDisplay(screen.getDisplayMatching(area));
     update();
   };
-  const controller = {
-    raise: () => window.moveTop(),
-    getArea: () => ({ ...area }),
-    // The whole cells, in screen coordinates.
-    getCells: () => hexCells(area.width, area.height, anchor, area),
-    isMaximized: () => restore !== null,
-    shift,
-    save,
-    handle,
-    getBounds: () => window.getBounds(),
-    getDrawn: () => drawn,
-    canShare: () => !window.isMinimized() && restore === null,
-    share: (others, isLent) => {
-      borrowed = others;
-      lent = isLent;
-      applyShape();
-      drawBlur();
-      native.keepBelow(handle, borrowed.map((other) => other.handle));
-    },
+  const applyLayout = (savedLayout) => {
+    if (!savedLayout) return false;
+    const workAreas = screen.getAllDisplays().map((display) => display.workArea);
+    const primary = screen.getPrimaryDisplay().workArea;
+    area = placeArea(savedLayout.area, workAreas, primary, defaultSize);
+    anchor = savedLayout.anchor ?? { x: 0, y: 0 };
+    restore = savedLayout.maximized ? { area, anchor } : null;
+    if (savedLayout.maximized) fillDisplay();
+    coverDisplay(screen.getDisplayMatching(area));
+    update();
+    save();
+    onChange();
+    return true;
+  };
+  const moveTo = (next) => {
+    if (!next || ![next.x, next.y].every(Number.isFinite)) return;
+    shift(next.x - area.x, next.y - area.y);
   };
 
-  if (saved?.maximized) maximize();
-  coverDisplay(screen.getDisplayMatching(area));
-  update();
-  screen.on("display-metrics-changed", onDisplayChange);
-  window.on("closed", () => {
-    screen.removeListener("display-metrics-changed", onDisplayChange);
-    native.remove(handle);
-  });
-  webContents.ipc.handle("honeycomb-layout", layout);
-  // The blur follows once the page is about to show the same cells, so they move together.
-  webContents.ipc.on("honeycomb-drawn", () => {
-    drawn = { points: blurPoints, shape };
-    drawBlur();
-    onChange();
-    if (!drag) preview.refresh();
-  });
-  window.on("minimize", onChange);
-  window.on("restore", onChange);
-  webContents.ipc.on("toggle-maximize", () => {
+  const toggleMaximize = () => {
     if (restore) {
       ({ area, anchor } = restore);
       restore = null;
@@ -173,21 +179,22 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     coverDisplay(screen.getDisplayMatching(area));
     update();
     save();
-  });
+  };
 
-  // Windows cannot resize see-through windows itself, so follow the cursor here.
-  webContents.ipc.on("drag-start", (_event, edges) => {
-    drag = { edges, cursor: screen.getCursorScreenPoint(), area, anchor };
+  // Windows cannot resize see-through windows itself, so follow the cursor here. The rules limit how
+  // the edges of a grouped window move.
+  const startDrag = (edges, rules = {}) => {
+    drag = { edges, rules, cursor: screen.getCursorScreenPoint(), area, anchor };
     update();
-  });
-  webContents.ipc.on("drag-end", () => {
+  };
+  const endDrag = () => {
     if (!drag) return;
     drag = null;
     update();
     // Saved right away, because stopping the app from VS Code does not close the window first.
     save();
-  });
-  webContents.ipc.on("drag-move", () => {
+  };
+  const moveDrag = () => {
     if (!drag) return;
     const point = screen.getCursorScreenPoint();
     if (restore) {
@@ -215,15 +222,16 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
       update();
       return;
     }
-    if (right) width = Math.max(MIN_WIDTH, width + dx);
-    if (bottom) height = Math.max(MIN_HEIGHT, height + dy);
+    const { rules } = drag;
+    if (right) width = resizedLength(width, dx, MIN_WIDTH, rules.right);
+    if (bottom) height = resizedLength(height, dy, MIN_HEIGHT, rules.bottom);
     if (left) {
-      const next = Math.max(MIN_WIDTH, width - dx);
+      const next = resizedLength(width, -dx, MIN_WIDTH, rules.left);
       x += width - next;
       width = next;
     }
     if (top) {
-      const next = Math.max(MIN_HEIGHT, height - dy);
+      const next = resizedLength(height, -dy, MIN_HEIGHT, rules.top);
       y += height - next;
       height = next;
     }
@@ -234,6 +242,62 @@ export function applyHoneycomb(window, name, defaultSize = { width: START_WIDTH,
     };
     area = { x, y, width, height };
     update();
+  };
+
+  const controller = {
+    raise: () => window.moveTop(),
+    minimize: () => window.minimize(),
+    restore: () => window.restore(),
+    isMinimized: () => window.isMinimized(),
+    getArea: () => ({ ...area }),
+    // While maximized, the area and anchor are the ones to go back to.
+    getLayout: () => {
+      const saved = restore ?? { area, anchor };
+      return { area: { ...saved.area }, anchor: { ...saved.anchor }, maximized: restore !== null };
+    },
+    applyLayout,
+    moveTo,
+    // The whole cells, in screen coordinates.
+    getCells: () => hexCells(area.width, area.height, anchor, area),
+    isMaximized: () => restore !== null,
+    toggleMaximize,
+    startDrag,
+    moveDrag,
+    endDrag,
+    redraw: update,
+    refreshFormation: () => webContents.send("honeycomb-formation", formation()),
+    shift,
+    save,
+    handle,
+    getBounds: () => window.getBounds(),
+    getDrawn: () => drawn,
+    canShare: () => !window.isMinimized(),
+    share: (others, isLent) => {
+      borrowed = others;
+      lent = isLent;
+      applyShape();
+      drawBlur();
+      native.keepBelow(handle, borrowed.map((other) => other.handle));
+    },
+  };
+
+  if (saved?.maximized) maximize();
+  coverDisplay(screen.getDisplayMatching(area));
+  update();
+  screen.on("display-metrics-changed", onDisplayChange);
+  window.on("closed", () => {
+    screen.removeListener("display-metrics-changed", onDisplayChange);
+    native.remove(handle);
   });
+  webContents.ipc.handle("honeycomb-layout", layout);
+  // The blur follows once the page is about to show the same cells, so they move together.
+  webContents.ipc.on("honeycomb-drawn", () => {
+    drawn = { points: blurPoints, shape };
+    drawBlur();
+    onChange();
+    if (!drag) preview.refresh();
+  });
+  window.on("minimize", onChange);
+  window.on("restore", onChange);
   return controller;
 }

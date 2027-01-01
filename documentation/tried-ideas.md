@@ -35,6 +35,11 @@ Details: [experiments/window.md](./experiments/window.md).
   them, or the shape gets holes.
 - Keep 1px to spare around the cells. An exact shape cuts off the outer half of
   the outline, which shows as a blink when the shape is opened and closed again.
+- The region must never be a plain rectangle (`notched` leaves out one pixel).
+  Chrome, Edge and Firefox take such a window as opaque, even though it is
+  see-through, and stop painting what is under it: videos froze while HexP was
+  dragged or maximized. Regions with a more complex outline are ignored by them.
+  [Details](./experiments/window.md#other-applications-stopped-painting).
 
 ## Moving and resizing
 
@@ -81,8 +86,24 @@ honeycombs together. A shared native host has not been tried.
   shape, and `keepBelow` in the native module keeps it under them while Windows
   raises it. Compare with a large dark circle behind one side of the seam; a
   straight colour edge or stripes hide the difference.
+- Resizing a formation: an edge with a member beyond it moves in whole grid
+  steps (40px, or two rows) and the member moves by the same, worked out from
+  where the drag started.
+
+**Not solved:** maximizing a formation. The other member is docked at its side
+of the screen, on the main window's grid, and the main window leaves its cells
+out. The user still sees the toolbox overlapping the main window.
+[What is known](./experiments/grouping.md#not-solved-overlap-when-maximized).
 
 **Did not work:**
+
+- Moving the other member by the pixels the edge was dragged: cells only come and
+  go in whole steps, so the join drifted.
+- Finding the join by comparing the windows' rectangles: snapped grids rarely
+  have rectangles that touch. Look at the other member's cells.
+- Stopping `backgroundThrottling` and setting `paintWhenInitiallyHidden` for
+  the video freeze: the frozen windows belonged to other applications.
+- Floating the other member over the maximized main window: tiles overlapped.
 
 - Giving only the blur's clip the other window's cells: the window shape from
   `setShape` also cuts the blur, so it needs them too.
@@ -91,8 +112,8 @@ honeycombs together. A shared native host has not been tried.
 - Preferring the most shared cell sides: it can slide a window along a side.
 - Preferring the nearest place: zigzag edges can touch and still leave holes.
 
-**Not checked yet:** flicker in frame sequences, clicks at the seam, several
-displays and display scaling.
+**Not checked yet:** flicker in frame sequences, several displays and display
+scaling.
 
 ## Close button in the corner cell
 

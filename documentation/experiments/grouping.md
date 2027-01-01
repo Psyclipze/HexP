@@ -79,9 +79,9 @@ The dragged window moves; after each step `main.js` shifts the other members by
 the same amount. A drag from either window moved both by exactly the same
 (60, 30) and (-60, -30).
 
-Order matters: the window's own IPC handlers run before those in `main.js`, so
-`main.js` sees the updated area, and since drag end saves before snapping,
-`save()` is called again after the snap.
+`main.js` receives the drag events and calls the dragged window's controller
+before moving the others. Drag end saves before snapping, so `save()` is called
+again after the snap.
 
 Known: the other window sometimes lags slightly. The user finds it tolerable;
 not measured.
@@ -101,6 +101,77 @@ Fix:
 ```js
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 ```
+
+This only covers HexP's own windows. Other applications had the same problem,
+see [window.md](./window.md#other-applications-stopped-painting). Setting
+`backgroundThrottling: false` and `paintWhenInitiallyHidden` was tried for that
+and removed again.
+
+## Resizing a formation
+
+Report: after resizing the main window while joined, the join no longer lined up.
+
+Cause: the main window's cells stay put and come and go in whole steps, but the
+other window was moved by the pixels the edge had been dragged.
+
+Solution (`resizeRules`, `followResize`):
+
+- Only the main window is resized. Dragging an outer edge of another member
+  resizes the main window too; the member keeps its size.
+- An edge with a member beyond it moves in steps of 40px sideways, or two rows
+  (69.28px) up and down, which keeps the shape of that side. Other edges resize
+  as before.
+- The member moves by the same, calculated from where the drag started so that
+  nothing adds up. If the main window no longer reaches it, it slides along the
+  join by whole steps.
+- A step that would push the member off the screen is not taken.
+- The edge at the join is not a resize edge: the page is told the other
+  members' cells and looks for one beyond the pointer.
+
+The user confirmed on 2027-01-01 that the join stays aligned.
+
+## Maximizing a formation
+
+Chosen by the user: the other window keeps its size and docks at the screen edge
+on its side, and the main window fills the rest.
+
+- `dockOffset` puts the member on the maximized main window's grid, against that
+  edge. The main window draws all cells that reach into the screen except those
+  the member covers, so there are neither gaps nor overlaps. On top, it stays
+  clear of the main window's buttons.
+- One blur still serves both, so maximized windows can be carriers.
+- Maximize on either member does the same. Restoring puts back the earlier
+  cells exactly.
+- Dragging either member restores the formation; the dragged one stays under the
+  cursor.
+- The earlier layouts are what is saved, with the main window marked maximized.
+
+### Not solved: overlap when maximized
+
+Report (2027-01-01): maximizing maximizes the main window, and the toolbox
+window then overlaps it.
+
+Not reproduced or investigated. The script found no shared cells for a joined
+pair maximized through the same calls the buttons make, so either of these may
+be what was seen; neither is confirmed:
+
+- The pair was joined and docked as above. A screenshot of that shows one
+  unbroken full-screen honeycomb with no visible edge around the toolbox, only
+  its buttons, which can read as a window lying on top.
+- The toolbox was not joined. Snapping skips maximized windows, so a toolbox
+  opened or dragged over a maximized main window simply lies on it.
+
+Find out which it was before changing the layout.
+
+## Checked in the app
+
+`e2e/grouping.mjs` on 2027-01-01, all passing. After each resize the closest
+cells of the two windows are exactly 40px apart and the number of touching pairs
+is unchanged. Maximized, the two windows' cells add up to the cells of the full
+screen. Windows hit testing gives each side of the join its own window.
+
+This compares cell positions, not how the result looks: it passed although the
+user sees an overlap when maximized.
 
 ## Shared blur
 
@@ -135,9 +206,9 @@ clicks meant for the one below.
 
 `shareBlur(members)`:
 
-- The **carrier** is the first member in group order that is neither minimized
-  nor maximized. Lenders are the other such members with the same window bounds
-  (same display).
+- The **carrier** is the first member in group order that is not minimized.
+  Lenders are the other such members with the same window bounds (same
+  display).
 - Lenders stop drawing first, so two blurs never lie on top of each other.
 - The carrier's blur and shape are its own drawn cells plus the lenders' drawn
   cells. Each controller keeps what its page last drew (`drawn`), so the blur
@@ -173,22 +244,34 @@ The separator button (secondary windows):
 - cannot snap for 2s (`SEPARATION_GUARD_MS`),
 - can be dragged back to join again.
 
-## Closing and focus
+## Closing, minimizing and focus
 
-- Closing a window removes only that member. The main window used to close the
-  toolbox; it no longer does. The app quits when the last window is closed.
+- Closing a secondary window removes only that member.
+- Closing the main window ends the app: at least one main window has to be open
+  (chosen by the user, before it closed only itself). The group is saved first,
+  so it reopens as it was.
+- Minimizing or restoring one member does the same to the others, whether from a
+  button or the taskbar.
 - Focusing one member raises the whole group, so the rest do not stay behind
   other applications.
 
+## Reopening
+
+The saved group is opened at start. If its screen is gone, the main window is
+placed anew and the others move by the same amount.
+
 ## Current limits
 
-- Minimize, maximize and resize affect one window only.
-- A maximized or minimized member, or one on another display, blurs alone.
-- Groups are not saved.
-- Hover tilt does not cross the join, and edges at the join still resize.
-- The outline at the join is drawn by both windows; it may be brighter (not
-  measured).
+- Maximizing: the toolbox overlaps the main window
+  ([not solved](#not-solved-overlap-when-maximized)).
+- A member on another display blurs alone.
+- Hover tilt does not cross the join.
+- The outline at the join is drawn by both windows and is slightly brighter:
+  112 against 104 inside a window, over a fill of 74 (green channel).
 - Snapping happens only on release.
-- A main window closed while the toolbox is open cannot be reopened.
-- `moveMember`, `moveGroup` and `setMemberLayout` exist in the model and its
-  tests but the app does not use them yet.
+- Ending both windows from outside at once, such as "Close all windows" on the
+  taskbar, may reach the toolbox first, which then leaves the saved group. Not
+  tested.
+- Groups of more than two windows are not designed or tested.
+- `moveGroup` and `setMemberLayout` exist in the model and its tests but the app
+  does not use them yet.

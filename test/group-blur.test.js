@@ -19,7 +19,7 @@ test("one window draws the blur of the others", () => {
   assert.equal(members[1].lent, true);
 });
 
-test("minimized, maximized and other-display windows keep their own blur", () => {
+test("members that cannot share and other-display windows keep their own blur", () => {
   const members = [member({ able: false }), member(), member({ x: 800 })];
   assert.equal(shareBlur(members), null);
   for (const each of members) {

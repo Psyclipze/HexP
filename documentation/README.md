@@ -61,15 +61,20 @@ built. What has only been checked in part is listed
 | Joined windows move together | The dragged window shifts the others | Done (slight lag sometimes) | [Movement](./experiments/grouping.md#moving-together) |
 | A joined pair looks like one window | One shared blur drawn by the lowest window | Done (confirmed by the user) | [Shared blur](./experiments/grouping.md#shared-blur) |
 | The separator detaches and moves the window away | Leaves the group, moves 96px, 2s without snapping | Done | [Separating](./experiments/grouping.md#separating) |
-| Closing closes only the clicked window | Main no longer closes the toolbox | Done | [Lifecycle](./experiments/grouping.md#closing-and-focus) |
-| Minimize/restore together | | Open | [Roadmap](./window-grouping-roadmap.md) |
-| Resize and maximize the formation | | Open | [Roadmap](./window-grouping-roadmap.md) |
-| Remember groups | | Open | [Roadmap](./window-grouping-roadmap.md) |
+| Closing a secondary window closes only it | It leaves the group | Done | [Lifecycle](./experiments/grouping.md#closing-minimizing-and-focus) |
+| One main window is always open | Closing the last one ends the app and keeps the group | Done | [Lifecycle](./experiments/grouping.md#closing-minimizing-and-focus) |
+| Minimize/restore together | One member's minimize or restore is passed to the others, from buttons or taskbar | Done (taskbar simulated) | [Lifecycle](./experiments/grouping.md#closing-minimizing-and-focus) |
+| Resize the formation | Outer edges resize the main window; joined edges move in grid steps and take the other window along | Done (confirmed by the user) | [Resizing](./experiments/grouping.md#resizing-a-formation) |
+| Maximize the formation | The other window docks at its side of the screen; the main window fills the rest | Partly (the toolbox overlaps the main window) | [Not solved](./experiments/grouping.md#not-solved-overlap-when-maximized) |
+| Remember groups | Membership and layouts are saved on every change and reopened at start | Done | [Reopening](./experiments/grouping.md#reopening) |
+| Other applications keep painting while HexP is over them | The window region is never a plain rectangle | Done (confirmed by the user) | [Cause](./experiments/window.md#other-applications-stopped-painting) |
 
 ## Not verified
 
-- Clicks and hover exactly at the join of two grouped windows.
-- Flicker in frame sequences when snapping and separating.
+- Each case by hand. The user found grouping generally good apart from
+  maximizing; the individual checks of minimizing, reopening and closing use a
+  simulated cursor and system commands.
+- Flicker in frame sequences when snapping, separating, resizing and maximizing.
 - Several displays and display scaling other than 100%.
 - Speed of a maximized window (about 3,300 tiles) and of dragging a group.
 - A packaged `.exe` on a second computer.

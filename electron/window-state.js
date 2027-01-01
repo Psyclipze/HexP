@@ -27,6 +27,91 @@ export function loadWindowState(file, name, minWidth, minHeight) {
   return { area: { x, y, width, height }, anchor: { x: anchor.x, y: anchor.y }, maximized: state.maximized === true };
 }
 
+export function loadGroupState(file) {
+  const state = readAll(file).__groups;
+  if (!Array.isArray(state)) return [];
+  const groups = [];
+  for (const candidate of state) {
+    if (!candidate || typeof candidate.id !== "string" || !Array.isArray(candidate.members)) {
+      console.error("Could not load window groups: invalid saved state");
+      continue;
+    }
+    const members = [];
+    const occupied = new Set();
+    for (const member of candidate.members) {
+      if (!member || typeof member.id !== "string" ||
+          !Number.isInteger(member.position?.q) || !Number.isInteger(member.position?.r)) {
+        console.error("Could not load window groups: invalid saved member");
+        members.length = 0;
+        break;
+      }
+      if (member.layout !== undefined && (!member.layout || typeof member.layout !== "object")) {
+        console.error("Could not load window groups: invalid saved layout");
+        members.length = 0;
+        break;
+      }
+      if (member.layout && !validMemberLayout(member.layout)) {
+        console.error("Could not load window groups: invalid saved layout");
+        members.length = 0;
+        break;
+      }
+      const key = `${member.position.q},${member.position.r}`;
+      if (occupied.has(key)) {
+        console.error("Could not load window groups: overlapping saved members");
+        members.length = 0;
+        break;
+      }
+      occupied.add(key);
+      members.push({
+        id: member.id,
+        position: { q: member.position.q, r: member.position.r },
+        ...(member.layout ? { layout: member.layout } : {}),
+      });
+    }
+    if (members.length) groups.push({ id: candidate.id, members });
+  }
+  return groups;
+}
+
+export function validMemberLayout(layout) {
+  if (!layout || typeof layout !== "object") return false;
+  const area = layout.area;
+  const anchor = layout.anchor;
+  return Boolean(area && Number.isSafeInteger(area.x) && Number.isSafeInteger(area.y) &&
+    Number.isSafeInteger(area.width) && Number.isSafeInteger(area.height) &&
+    area.width > 0 && area.height > 0 &&
+    anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y) &&
+    typeof layout.maximized === "boolean");
+}
+
+export function getSavedGroupForMember(groups, memberId) {
+  if (!memberId) return null;
+  return groups.find((group) => group.members.some((member) => member.id === memberId)) ?? null;
+}
+
+export function getSavedMembersToReopen(group, activeMemberIds) {
+  if (!group) return [];
+  const active = new Set(activeMemberIds);
+  return group.members.filter((member) => !active.has(member.id));
+}
+
+export function saveGroupState(file, groups) {
+  try {
+    const states = readAll(file);
+    states.__groups = groups.map((group) => ({
+      id: group.id,
+      members: group.members.map((member) => ({
+        id: member.id,
+        position: { q: member.position.q, r: member.position.r },
+        ...(member.layout ? { layout: member.layout } : {}),
+      })),
+    }));
+    writeFileSync(file, JSON.stringify(states));
+  } catch (error) {
+    console.error("Could not save window groups:", error);
+  }
+}
+
 // While maximized, the area and anchor are the ones to go back to.
 export function saveWindowState(file, name, { area, anchor, maximized = false }) {
   try {

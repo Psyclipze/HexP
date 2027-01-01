@@ -3,7 +3,16 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { loadWindowState, placeArea, saveWindowState } from "../electron/window-state.js";
+import {
+  getSavedGroupForMember,
+  getSavedMembersToReopen,
+  loadGroupState,
+  loadWindowState,
+  placeArea,
+  saveGroupState,
+  saveWindowState,
+  validMemberLayout,
+} from "../electron/window-state.js";
 
 test("each window gets back its own position, size and grid", (t) => {
   const folder = mkdtempSync(path.join(tmpdir(), "hexp-"));
@@ -34,4 +43,80 @@ test("a window saved on a screen that is gone is centred, keeping its size", () 
   assert.deepEqual(placeArea(saved, [primary, second], primary, start), saved);
   assert.deepEqual(placeArea(saved, [primary], primary, start), { x: 560, y: 220, width: 800, height: 600 });
   assert.deepEqual(placeArea(undefined, [primary], primary, start), { x: 460, y: 170, width: 1000, height: 700 });
+});
+
+test("window groups persist separately while preserving existing window state", (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "hexp-group-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const file = path.join(folder, "window-state.json");
+  saveWindowState(file, "main", {
+    area: { x: 0, y: 0, width: 640, height: 400 },
+    anchor: { x: 0, y: 0 },
+  });
+  saveGroupState(file, [{
+    id: "main",
+    members: [
+      { id: "main", position: { q: 0, r: 0 } },
+      { id: "toolbox", position: { q: 1, r: 0 } },
+    ],
+  }]);
+
+  assert.deepEqual(loadGroupState(file), [{
+    id: "main",
+    members: [
+      { id: "main", position: { q: 0, r: 0 } },
+      { id: "toolbox", position: { q: 1, r: 0 } },
+    ],
+  }]);
+  assert.ok(loadWindowState(file, "main", 200, 150));
+});
+
+test("saved group members retain layout and invalid layouts are rejected", (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "hexp-layout-group-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const file = path.join(folder, "window-state.json");
+  const layout = {
+    area: { x: 10, y: 20, width: 400, height: 350 },
+    anchor: { x: 3, y: 4 },
+    maximized: false,
+  };
+  saveGroupState(file, [{
+    id: "main",
+    members: [
+      { id: "main", position: { q: 0, r: 0 }, layout: null },
+      { id: "toolbox", position: { q: 1, r: 0 }, layout },
+    ],
+  }]);
+
+  assert.deepEqual(loadGroupState(file)[0].members[1].layout, layout);
+  t.mock.method(console, "error", () => {});
+  writeFileSync(file, JSON.stringify({
+    __groups: [{
+      id: "main",
+      members: [{ id: "toolbox", position: { q: 0, r: 0 }, layout: false }],
+    }],
+  }));
+  assert.deepEqual(loadGroupState(file), []);
+});
+
+test("saved groups replay only missing members and reject malformed layouts", () => {
+  const layout = {
+    area: { x: 10, y: 20, width: 400, height: 350 },
+    anchor: { x: 0, y: 0 },
+    maximized: false,
+  };
+  const groups = [{
+    id: "main",
+    members: [
+      { id: "main", position: { q: 0, r: 0 }, layout },
+      { id: "toolbox", position: { q: 1, r: 0 }, layout },
+    ],
+  }];
+
+  assert.equal(getSavedGroupForMember(groups, "toolbox"), groups[0]);
+  assert.equal(getSavedGroupForMember(groups, "missing"), null);
+  assert.deepEqual(getSavedMembersToReopen(groups[0], ["main"]), [groups[0].members[1]]);
+  assert.deepEqual(getSavedMembersToReopen(groups[0], ["main", "toolbox"]), []);
+  assert.equal(validMemberLayout(layout), true);
+  assert.equal(validMemberLayout({ area: { x: 0, y: 0, width: 0, height: 350 }, anchor: { x: 0, y: 0 }, maximized: false }), false);
 });

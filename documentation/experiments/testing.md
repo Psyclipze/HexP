@@ -7,8 +7,19 @@ node --test
 ```
 
 Covers the grid, button and resize hit testing, saved state, the group model,
-snapping and blur sharing ([`test/`](../../test/)). 19 tests. They do not show
-whether the real window looks right.
+snapping, following a resize, docking and blur sharing
+([`test/`](../../test/)). They do not show whether the real window looks right.
+
+## End-to-end
+
+```
+.\node_modules\.bin\electron.cmd e2e\grouping.mjs
+```
+
+Runs the real app through grouping, resizing, maximizing, minimizing, closing
+and reopening, with a temporary user-data folder
+([`e2e/grouping.mjs`](../../e2e/grouping.mjs)). The windows appear on screen for
+about half a minute; leave the mouse alone meanwhile.
 
 ## Test machine
 
@@ -37,8 +48,7 @@ A temporary `.mjs` script outside the project, run with:
 5. Read the layout with `window.electronAPI.getLayout()` and pass it to
    `hexCells` to work out where cells and joins are.
 
-The assistant's scripts were deleted after use. Keeping a reusable one in the
-repository would be worthwhile.
+The assistant's other scripts were deleted after use.
 
 ## Looking at the screen
 
@@ -62,4 +72,6 @@ repository would be worthwhile.
 | A straight colour edge hides a blur seam | Use a large dark shape to one side of the seam |
 | Thin outlines are unreliable in video | Count changed pixels between frames |
 | `capturePage` has no blur | Capture the screen |
+| `app.exit` in a script still fires `closed` | To act like stopping from VS Code, use `process.kill(process.pid)` |
+| `sendInputEvent` bypasses the window's region | For which window gets a click, ask `WindowFromPoint` |
 | `npm install` fails on the native module | Close running HexP windows; the file is locked |

@@ -187,6 +187,23 @@ test("window buttons and hover tilt work during layout changes", async () => {
     flush();
     assert.equal(elements.get("toolbox-button").hidden, true);
     assert.equal(elements.get("separator-button").hidden, false);
+
+    // Another window of the group along the right side makes that side the join.
+    const joined = hexCells(200, 240, { x: 0, y: 0 }, { x: 230, y: 30 });
+    onLayout({ width: 200, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 30, y: 30 }, maximized: false,
+      neighbours: joined });
+    pointer("pointerdown", 222, 150);
+    assert.equal(Object.values(startedEdges).some(Boolean), false, "the join resized");
+    body.listeners.lostpointercapture();
+    pointer("pointerdown", 34, 150);
+    assert.equal(startedEdges.left, true, "the outer side no longer resizes");
+    body.listeners.lostpointercapture();
+
+    // Maximized, the page leaves the other window's cells free.
+    onLayout({ width: 400, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 30, y: 30 }, maximized: true,
+      neighbours: joined });
+    assert.equal(paths().length, hexCells(400, 240, { x: 0, y: 0 }, { x: 30, y: 30 }, true)
+      .filter((cell) => !joined.some((other) => Math.hypot(other.x - cell.x, other.y - cell.y) < 1)).length);
   } finally {
     Object.assign(globalThis, saved);
   }

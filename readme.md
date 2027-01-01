@@ -9,7 +9,8 @@ Currently: a frameless main window shaped as a honeycomb, with low opacity and a
 - The three corner cells at the top right minimize, maximize and close. A thin strip along their outer edges resizes instead.
 - The toolbox button to their left opens a separate hexagonal toolbox window. Click it again to focus the existing toolbox.
 - Secondary windows show a separator icon in the same position. It detaches that window from its group and moves it away.
-- Release a dragged window next to another one, on any side, and its cells snap onto the other's grid. Joined windows move together from either one and share one blur. Grouping is still in progress: resizing, maximizing and minimizing affect one window only, and groups are not remembered after a restart.
+- Release a dragged window next to another one, on any side, and its cells snap onto the other's grid. Joined windows move together from either one and share one blur. They also resize, minimize and restore together, and reopen joined after a restart. Grouping is still in progress: when a joined pair is maximized, the toolbox overlaps the main window.
+- Closing the main window closes the whole app; closing another window closes only that one.
 - Maximize fills the screen's work area as a full rectangle, with the cells cut off at the edges; the button then restores the earlier size. Dragging a maximized window also restores it, and dragging its edge resizes it from the maximized size.
 - Each window reopens with the position, size, cell layout and maximized state it last had. New windows get this by passing their own name to `applyHoneycomb`.
 

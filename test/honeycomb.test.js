@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, HOVER_DEPTH, hexCells, hexHoverDepth, hexMesh, hexShape } from "../ui/honeycomb.js";
+import {
+  cornerAnchor, HEX_RADIUS, HEX_WIDTH, HOVER_DEPTH, hexCells, hexHoverDepth, hexMesh, hexShape, notched,
+} from "../ui/honeycomb.js";
 
 test("tile corners are shared with touching neighbours but not distant tiles", () => {
   const cells = hexCells(240, 180);
@@ -81,4 +83,16 @@ test("cells stay put on screen when the left or top edge is dragged", () => {
     assert.ok(after.some(({ x, y }) => Math.abs(x - cell.x - 30) < 0.01 && Math.abs(y - cell.y - 50) < 0.01));
   }
   assert.ok(after.some(({ y }) => y < 50), "no row was added above");
+});
+
+test("the window region is never a plain rectangle", () => {
+  const rects = notched([{ x: 0, y: 0, width: 100, height: 50 }], 99, 49);
+  assert.ok(rects.length > 1);
+  const covers = (x, y) => rects.filter((rect) =>
+    x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height).length;
+  for (let y = 0; y < 50; y++) {
+    for (let x = 0; x < 100; x++) assert.equal(covers(x, y), x === 99 && y === 49 ? 0 : 1, `pixel ${x},${y}`);
+  }
+  const apart = [{ x: 0, y: 0, width: 10, height: 10 }];
+  assert.deepEqual(notched(apart, 50, 50), apart);
 });

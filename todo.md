@@ -21,6 +21,8 @@
 
 ## In Testing
 
+- [ ] Closing main window closes all windows
+
 ## On Hold
 
 ## Completed

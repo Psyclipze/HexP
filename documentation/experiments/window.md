@@ -26,6 +26,33 @@ Code: [`ui/honeycomb.js`](../../ui/honeycomb.js),
 
 The shape limits clicks, what the page shows, and the composition blur.
 
+### Other applications stopped painting
+
+Report: while a HexP window was dragged, the picture of a video in a browser
+stood still, with the sound going on. Mostly when dragging the toolbox first.
+
+Cause: Chromium stops painting windows it believes are covered. Its check
+(`IsWindowVisibleAndFullyOpaque` in `ui/gfx/win/hwnd_util.cc`) cannot see that a
+window is see-through; it skips windows whose region is not a single rectangle.
+HexP's region is the whole work area while dragging and while maximized, so a
+browser behind it counted as hidden. At rest the hexagon outline saved it. The
+check runs again when windows or the focus change, which fits the toolbox
+showing it first.
+
+Fix: `notched` removes the bottom right pixel from every region.
+
+Measured with a second Electron process behind HexP logging its own
+`document.visibilityState`:
+
+| State | Before | After |
+| --- | --- | --- |
+| At rest | visible | visible |
+| Dragging main | **hidden** | visible |
+| Dragging the toolbox | not measured | visible |
+| Maximized | not measured | visible |
+
+The user confirmed on 2027-01-01 that videos no longer freeze.
+
 ## Moving and resizing
 
 ### Current solution

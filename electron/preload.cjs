@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   closeWindow: () => ipcRenderer.send("window-close"),
   getLayout: () => ipcRenderer.invoke("honeycomb-layout"),
   onLayout: (callback) => ipcRenderer.on("honeycomb-layout", (_event, layout) => callback(layout)),
+  onFormation: (callback) => ipcRenderer.on("honeycomb-formation", (_event, formation) => callback(formation)),
   drawn: () => ipcRenderer.send("honeycomb-drawn"),
   minimizeWindow: () => ipcRenderer.send("window-minimize"),
   openToolbox: () => ipcRenderer.send("open-toolbox"),

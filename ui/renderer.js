@@ -20,6 +20,8 @@ const END_GRAB = 20;
 const CORNER_GRAB = 48;
 // How wide the resize strip is along a window button's outer edges.
 const BUTTON_BORDER = 7;
+// How close another window's cell has to be for an edge to count as the join.
+const JOIN_REACH = HEX_WIDTH * 1.3;
 // Directions from a cell to its six neighbours.
 const SIDES = [0, 60, 120, 180, 240, 300].map((degrees) => {
   const angle = degrees * Math.PI / 180;
@@ -37,6 +39,19 @@ let hoverTime = null;
 let highlightedTile = null;
 let hoverPoint = null;
 let gridOrigin = null;
+// The cells of the other windows in the group, and whether the group fills the screen.
+let neighbours = [];
+let formationMaximized = false;
+let maximized = false;
+
+function setFormation(formation) {
+  neighbours = formation.neighbours ?? [];
+  formationMaximized = Boolean(formation.formationMaximized);
+  const filled = maximized || formationMaximized;
+  setIcon(maximizeButton, filled ? "restore" : "max");
+  maximizeButton.title = filled ? "Restore" : "Maximize";
+  maximizeButton.setAttribute("aria-label", maximizeButton.title);
+}
 
 function cornerKey(corner, origin) {
   return `${(corner.x - origin.x).toFixed(3)},${(corner.y - origin.y).toFixed(3)}`;
@@ -101,10 +116,15 @@ function setIcon(button, name) {
   button.querySelector("use").setAttribute("href", `#${name}-${ICON_STYLE}`);
 }
 
-function drawHoneycomb({ width, height, anchor, offset, maximized }) {
-  // Maximized, this includes the cells cut off at the edges.
-  const cells = hexCells(width, height, anchor, offset, maximized);
-  const whole = hexCells(width, height, anchor, offset);
+function drawHoneycomb(layout) {
+  const { width, height, anchor, offset } = layout;
+  ({ maximized } = layout);
+  setFormation(layout);
+  // Maximized, this includes the cells cut off at the edges and leaves room for the other windows.
+  const free = (cell) => !maximized ||
+    !neighbours.some((other) => Math.hypot(other.x - cell.x, other.y - cell.y) < HEX_RADIUS);
+  const cells = hexCells(width, height, anchor, offset, maximized).filter(free);
+  const whole = hexCells(width, height, anchor, offset).filter(free);
   const w = HEX_WIDTH / 2;
   const r = HEX_RADIUS;
   const depths = new Map();
@@ -141,9 +161,6 @@ function drawHoneycomb({ width, height, anchor, offset, maximized }) {
   cellGroup.replaceChildren(fills);
   lines.replaceChildren(outlines);
   requestAnimationFrame(() => window.electronAPI.drawn());
-  setIcon(maximizeButton, maximized ? "restore" : "max");
-  maximizeButton.title = maximized ? "Restore" : "Maximize";
-  maximizeButton.setAttribute("aria-label", maximizeButton.title);
   if (!whole.length) {
     setHoverPoint(hoverPoint);
     return;
@@ -192,14 +209,32 @@ function buttonAt(x, y) {
   return null;
 }
 
+// Where another window of the group lies beyond an edge, that edge is the join and does not resize.
+// A maximized group can only be dragged out of it.
+function withoutJoins(edges, x, y) {
+  const joined = (dx, dy) => formationMaximized || neighbours.some((cell) => {
+    const along = (cell.x - x) * dx + (cell.y - y) * dy;
+    const across = Math.abs((cell.x - x) * dy) + Math.abs((cell.y - y) * dx);
+    return along > 0 && along < JOIN_REACH && across <= HEX_WIDTH;
+  });
+  return {
+    left: edges.left && !joined(-1, 0),
+    right: edges.right && !joined(1, 0),
+    top: edges.top && !joined(0, -1),
+    bottom: edges.bottom && !joined(0, 1),
+  };
+}
+
 function edgesAt(x, y) {
   const over = buttonAt(x, y);
-  if (over?.resize) return {
-    left: over.button === buttons[0] && over.resizeSides.some((side) => side.x < 0),
-    right: over.button === closeButton,
-    top: true,
-    bottom: false,
-  };
+  if (over?.resize) {
+    return withoutJoins({
+      left: over.button === buttons[0] && over.resizeSides.some((side) => side.x < 0),
+      right: over.button === closeButton,
+      top: true,
+      bottom: false,
+    }, x, y);
+  }
   const near = (side, end) => ({
     left: x < outline.left + side,
     right: x > outline.right - side,
@@ -210,7 +245,7 @@ function edgesAt(x, y) {
   const corner = near(CORNER_GRAB, CORNER_GRAB);
   if (edges.left || edges.right) Object.assign(edges, { top: corner.top, bottom: corner.bottom });
   else if (edges.top || edges.bottom) Object.assign(edges, { left: corner.left, right: corner.right });
-  return edges;
+  return withoutJoins(edges, x, y);
 }
 
 function cursorFor({ left, right, top, bottom }) {
@@ -275,5 +310,6 @@ for (const [button, action] of [
   });
 }
 window.electronAPI.onLayout(drawHoneycomb);
+window.electronAPI.onFormation?.(setFormation);
 window.electronAPI.getLayout().then(drawHoneycomb);
 

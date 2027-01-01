@@ -70,12 +70,30 @@ export function hexHoverDepth(corner, point) {
   return distance < HOVER_RADIUS ? HOVER_DEPTH * (1 + Math.cos(Math.PI * distance / HOVER_RADIUS)) / 2 : 0;
 }
 
+// Chromium browsers behind the app take a window with a plain rectangular region as opaque and stop
+// painting, so one pixel is left out to keep the region from ever being one.
+export function notched(rects, x, y) {
+  return rects.flatMap((rect) => {
+    if (x < rect.x || x >= rect.x + rect.width || y < rect.y || y >= rect.y + rect.height) return [rect];
+    return [
+      { x: rect.x, y: rect.y, width: rect.width, height: y - rect.y },
+      { x: rect.x, y, width: x - rect.x, height: 1 },
+      { x: x + 1, y, width: rect.x + rect.width - x - 1, height: 1 },
+      { x: rect.x, y: y + 1, width: rect.width, height: rect.y + rect.height - y - 1 },
+    ].filter((part) => part.width > 0 && part.height > 0);
+  });
+}
+
 // One-pixel-high rectangles covering the union of the cells, with a pixel to spare on either side
 // so the outer half of the outline is not clipped off.
 export function hexShape(width, height, anchor, offset = { x: 0, y: 0 }) {
-  const cells = hexCells(width, height, anchor, offset);
+  return cellShape(hexCells(width, height, anchor, offset), offset.y - 1, offset.y + height);
+}
+
+// The same for any set of cells, between the two pixel rows.
+export function cellShape(cells, first, last) {
   const shape = [];
-  for (let y = offset.y - 1; y <= offset.y + height; y++) {
+  for (let y = first; y <= last; y++) {
     const covered = [];
     for (const cell of cells) {
       // Measured from the nearest of this pixel row and its neighbours.
