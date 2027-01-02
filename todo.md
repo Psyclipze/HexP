@@ -3,8 +3,6 @@
 ## Todo
 
 - [ ] Implement option for hexagon orientation (in general tools should also have alternative orientation)
-- [ ] Implement context menu in the grid (insted of a list in a box it flips cells around it or in a line)
-- [ ] Add input-field tool and replace current test inputs with actual tools
 - [ ] Add tab/tabpage tools
 - [ ] Add tool group for WebBrowser
     - [ ] Add url tool
@@ -12,6 +10,7 @@
     - [ ] Add navigation tool
     - [ ] Add tab tool (maybe re-use general tab tool)
     - [ ] Add bookmark tool
+    - [ ] Functionality to synchronize two videos (meaning stopping one will stop the other too, same for going forward or backward and so on, or have a combined remote for it)
 - [ ] Add tool group for OS Browser
     - [ ] Add tool for browsing directories/files
 - [ ] Analyze possibility of square cells grid
@@ -40,6 +39,10 @@
 
 ## In Testing
 
+- [ ] Visually and physically review text-tool placement, editing, resizing,
+  grouping, host transitions and persistence (focused automated checks pass)
+- [ ] Exhaustively verify raised context-menu physical input at grid and
+  work-area edges (automated checks pass; user accepted the general behavior)
 - [ ] Verify focus ordering and measured attach/detach frame stability beyond the quick smoke test
 - [ ] Visually review the retained build icon specifically
 - [ ] Verify taskbar/Alt+Tab and multi-display behavior
@@ -48,6 +51,12 @@
 
 ## Completed
 
+- [x] Review input focus styling, grid-line masking and hover
+  (user reported satisfaction; broader text-tool review remains open)
+- [x] Implement reusable Label, Input and splittable Labeled Input tools, replace
+  sample inputs and preserve legacy text; verify widths, context actions and
+  persistence with focused automated checks
+- [x] Review the raised context-menu behavior (user reports it works as intended)
 - [x] Closing the current main window closes all windows and ends the app
   (Electron regression; multiple main windows are not implemented)
 - [x] Add button tool and implement all current buttons as such even if they are "predefined"

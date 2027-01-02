@@ -7,6 +7,7 @@ import { attachModule, maximizeFormation } from "../electron/formation.js";
 import { saveHosts, savedHostModules, savedModule, startingHosts, startingModules } from "../electron/host-state.js";
 import { loadGroupState, saveGroupState, saveWindowState } from "../electron/window-state.js";
 import { HEX_RADIUS, HEX_WIDTH } from "../ui/honeycomb.js";
+import { createLabeledInput, createTextTool } from "../ui/text-tools.js";
 
 const workArea = { x: 0, y: 0, width: 1600, height: 900 };
 const screens = { minimum: { width: 200, height: 150 }, workAreas: [workArea], primary: workArea };
@@ -98,6 +99,21 @@ test("owned tools persist with current content even while the formation is maxim
   const reopened = startingModules(file, sizes, screens).modules;
   assert.deepEqual(reopened.map((module) => module.content), modules.map((module) => module.content));
   assert.deepEqual(reopened.map((module) => module.area), restore.map((module) => module.area));
+});
+
+test("independently created input tools in two modules retain their values and groups on reopen", (context) => {
+  const file = stateFile(context);
+  const modules = pair().map((module) => ({
+    ...module,
+    content: {
+      textTools: module.id === "main"
+        ? createLabeledInput("label-main", "input-main", "main-group", { q: 1, r: 2 }, "Name", "first")
+        : [createTextTool("input", "input-toolbox", { q: 1, r: 2 }, "second")],
+    },
+  }));
+  saveHosts(file, [{ modules, restore: null }]);
+  const reopened = startingModules(file, sizes, screens).modules;
+  assert.deepEqual(reopened.map((module) => module.content), modules.map((module) => module.content));
 });
 
 test("a maximized formation is saved with the layouts to go back to", (context) => {

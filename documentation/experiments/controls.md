@@ -45,22 +45,54 @@ In build mode, right-drag a button to another free cell inside its owner.
 Left-click still activates its action, and left-drag still moves the formation.
 Occupied cells and other modules reject the drop; Escape, pointer cancellation
 and capture loss restore the original placement. The preview turns red for an
-invalid local drop. Controls sit above sample inputs so moved tools remain
-reachable. Tools snap to existing cells without changing the window shape or blur.
+invalid local drop. Tools snap to existing cells without changing the window
+shape or blur; occupied text-tool cells reject button placement.
 
 Right-button movement must pass 4px before a tool drag or Button palette
-creation starts. A stationary right-click instead opens a native context menu.
+creation starts. A stationary right-click instead opens a six-cell ring around
+the target, with Remove at the top-right.
 Remove is available for custom tools in build mode; predefined controls and
 palette entries cannot be removed. Outside build mode the menu remains available
 on existing tools, with removal disabled. Removal validates current ownership
 and build mode again when selected, so stale menus cannot remove protected or
 transferred tools. Removing a custom tool updates its module and saved content.
 Renderer and Electron tests cover click/drag separation, disabled predefined
-removal, stale-menu rejection and removal persistence across restart. Native
-menu items are built normally; the Electron test intercepts popup presentation
-to select menu actions without blocking simulated input. The user accepted the
-menu and removal behavior in a quick manual test on 2027-01-02. Replacing the
-native boxed menu with grid-integrated cell flips is planned, not implemented.
+removal, stale-menu rejection and removal persistence across restart.
+
+The ring is drawn on a separate SVG overlay above the underlying controls,
+offset 6px right and 5px down, with darker translucent fills, brighter outlines
+and drop shadows. The entire ring and Remove icon rotate and grow together
+from the ring's centre; the shadow fades in near the end. An SVG mask confines
+the shadow to lower-grid cells and cuts out all upper-ring cells, so the upper
+cells do not cast shadows on each other. The lower-grid part of the mask follows
+the changing tile paths during hover. Reduced-motion mode shortens the entrance.
+Hovering a ring cell directs the shared-corner press effect to the upper layer
+and clears the lower-layer hover; the ring's outer corners remain fixed to its
+native region. On dismissal the ring and icon rotate and shrink back to the
+centre. Selecting Remove persists the change immediately and shows a
+noninteractive copy of the old button flipping away while the ring closes.
+Stale and rejected removals still leave the original tool intact.
+When the ring would extend beyond the work area, it is shifted inside it as a
+unit. The host temporarily adds the ring and shadow footprint to its native
+region and the ring to its blur clip; closing the menu restores the base shape
+after the exit animation. Redraws retain the region until then, so they cannot
+clip the ring halfway through the exit. If dismissal interrupts the entrance,
+the exit starts from the current animation progress rather than jumping to full size.
+
+The earlier implementation was clipped at grid edges by `setShape`. Its
+temporary hex paths also contained `NaN` because freshly created corners had
+no hover depth; the very faint fills and lower stacking made depth harder to
+see. Missing depth now defaults to zero. The Electron regression checks valid
+paths, captures changed pixels outside the base grid, checks the actual
+Windows region before/open/after Escape, clicks Remove on a top-edge tool, and
+checks the maximized work-area boundary.
+The same regression samples the animation midway and compares rendered pixels
+with and without the shadow, checking that upper-cell interiors and the area
+outside the lower grid are unchanged while the lower grid receives a shadow.
+It also checks upper-only hover, synchronized mask paths, reverse dismissal,
+the tool's flip and native-region continuity during removal. On 2027-01-02 the
+user reported that the latest behavior works as intended. This general
+acceptance does not establish exhaustive physical-input or display-edge coverage.
 
 Toolbox has a second green grid cell, Button, with a circuit-style button icon.
 Right-drag it to add an unassigned button to a free cell in any open module.
@@ -87,6 +119,77 @@ cancellation, persistence and existing actions on 2027-01-02 and reported them
 working. This is a manual smoke test, not exhaustive input verification. Larger
 tools spanning modules, transfer between owners and action configuration are
 not implemented.
+
+### Text tools
+
+Label, Input and Labeled Input occupy toolbox cells and are right-dragged into
+free whole cells of an open module. The preset starts as an adjacent one-cell
+label and four-cell input. Previews show the full footprint, including across
+hosts; placement does not create another native window. Right-dragging an
+existing tool moves it within its owner, while right-edge handles resize widths
+in whole cells in build mode. An attached label moves its input when resized.
+The context ring edits label text, splits an attached pair and removes tools.
+Adjacent ungrouped labels and inputs join when placed or moved together.
+Content, positions, widths and grouping are saved. A pair that no longer fits
+is hidden until it fits again, without deleting its state.
+
+The input's original 24px-high rectangular border began 11px from the top of
+the cell. For the 40px-wide hexagon, the flat-sided middle begins about 11.55px
+down and is about 23.09px high, so its corners extended outside the occupied
+cells. The default focus outline extended farther. The input is now inset by
+1px horizontally and vertically inside that middle, with its focus outline
+offset inward. The Electron regression measures focused and unfocused bounds,
+including widths of one, four and five cells.
+
+Input focus now uses a 1px inset outline derived from the label's green hue,
+brightened for visibility; the original label color was too dark to distinguish
+well in a captured app image. A reusable SVG mask removes grid outlines only
+where an input is drawn, leaving the cell fills and existing native blur intact.
+The cutout follows the actual input bounds through resize and hover, and is
+removed or hidden along with its tool. Reusing `data-tool-id` on the cutout
+initially made existing tool selectors find the SVG rectangle instead of the
+tool, breaking a drag; cutouts now use separate mask-specific attributes.
+
+The first input-only hover moved and compressed the field independently of
+the cell corners. The user reported that it could leave the moving grid border
+and did not like the effect. A subsequent rigid grouping moved the label,
+input and cells together, but merging all tools that shared a corner caused
+every neighboring input to press down; the user asked to lessen this.
+
+A labeled pair now shares one hover depth, while separate tools have their own.
+Influence falls with distance to the tool, and shared corners take the average
+of their groups' depths. Adjacent group depths are limited to 1.2px difference:
+at a three-way corner the average can then differ by at most 0.8px from any
+group, inside the input border's 1px inset. This reduces the hovered field's
+movement when a neighboring field is still, rather than pulling that field
+down. Groups touching the native outline stay fixed, and hover is reset while
+a text tool is resized, including its preview.
+
+The Electron regression samples pointer positions, neighboring four-cell and
+one-cell inputs, a three-way junction, transitions, an outer edge and resizing.
+It checks the input border against the actual moving cell polygons. Captured
+app pixels confirm lines disappear inside the input and remain outside; the
+cutout also tracks hover and resize. The input remains translucent, but
+`capturePage` does not show native blur. On 2027-01-02 the user accepted the
+focus styling and line masking, then reported satisfaction with the revised
+hover. This does not establish exhaustive coverage.
+
+The former renderer-created sample inputs are gone. Nonempty saved sample
+text migrates into a labeled input if five free cells exist in a row. If not,
+the old text remains saved, a warning is logged and a later module recording
+retries migration.
+
+A detached toolbox gains controls. Initially, the palette recalculated its
+cells without reserving the existing text tools, so an input disappeared under
+a palette entry after separation. Palette selection now reserves text-tool
+coordinates, and compares cell coordinates rather than object identity because
+the whole and visible cell lists contain different objects for the same cells.
+The unit and focused Electron regressions check the reflow and input after
+detachment. The text regression also covers placement in two modules, editing,
+resize, grouping and Split, a detached toolbox drag to main, restart and legacy
+migration, including a blocked migration that succeeds after enlargement.
+These use simulated input; broader physical/visual review and constrained-layout
+cases remain open.
 
 ### Resizing next to the buttons
 

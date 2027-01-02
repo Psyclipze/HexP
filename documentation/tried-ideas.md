@@ -115,12 +115,35 @@ removed version with one window per module,
   Keep native regions unchanged for new button drags; expanding the source region
   caused capture loss in simulated input. Show previews on destination cells
   instead; see [owned tools](./experiments/controls.md#owned-button-tools).
+- Reserve saved text-tool cells when laying out the toolbox palette. Detaching
+  the toolbox adds controls and can otherwise move palette cells over an input,
+  hiding it. Compare grid coordinates, not cell-object identity; see
+  [text tools](./experiments/controls.md#text-tools).
+- Inset input borders within the flat-sided middle of their cells and keep the
+  focus outline inside the input; fixed 24px height and the default outer focus
+  outline protruded slightly. See [text tools](./experiments/controls.md#text-tools).
+- Mask only grid outlines under input surfaces, not cell fills or native blur;
+  synchronize the cutout with resizing and the input's hover movement. A
+  mask element must not reuse tool selector attributes. See
+  [text tools](./experiments/controls.md#text-tools).
+- Input-only compression could leave the moving grid. Merging all tools with
+  shared corners then pressed every adjacent input. Keep labeled pairs together
+  but attenuate separate tools, limiting their depth difference to preserve the
+  input's inset. Pin native-outline groups and reset hover during resize; see
+  [text tools](./experiments/controls.md#text-tools).
 - Wait for 4px of right-button movement before dragging a tool. A simple click
   opens its context menu instead; custom tools can be removed in build mode,
   while predefined tools are protected. Revalidate on menu selection, not just
   when opening it; see [owned tools](./experiments/controls.md#owned-button-tools).
-  The current menu is native; a grid-integrated cell-flip menu is planned, not
-  implemented.
+  The menu is a separate six-cell overlay with Remove at top-right. Include its
+  cells in the native region and blur while open; otherwise it is clipped at
+  grid edges. New mesh corners have no hover depth, so missing depth must be
+  treated as zero to avoid invalid SVG paths. Clip the separate ring shadow
+  to the lower grid and cut out the upper cells, so translucent ring cells
+  cannot receive one another's shadows. Ring hover presses shared two-cell
+  corners, while its outer corners stay fixed. Retain the native menu region
+  across redraws until the reverse exit animation finishes. See
+  [controls](./experiments/controls.md#owned-button-tools).
 - Keeping the fraction of a pixel in the anchor after a snap (rows are 34.64px
   apart), with half a pixel of slack in `hexCells`.
 - Searching other eligible hosts, rather than only the main/toolbox pair, lets

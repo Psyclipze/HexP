@@ -8,7 +8,16 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <svg id="honeycomb" aria-hidden="true"><g id="honeycomb-cells"></g><path id="honeycomb-highlight"></path><g id="honeycomb-lines"></g></svg>
+  <svg id="honeycomb" aria-hidden="true">
+    <defs>
+      <mask id="grid-line-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%" style="mask-type: luminance">
+        <rect width="100%" height="100%" fill="white"></rect>
+        <g id="grid-line-cutouts" fill="black"></g>
+      </mask>
+    </defs>
+    <g id="honeycomb-cells"></g><path id="honeycomb-highlight"></path><g id="honeycomb-lines" mask="url(#grid-line-mask)"></g>
+  </svg>
+  <svg id="menu-overlay" aria-hidden="true"></svg>
   <svg id="window-icons" aria-hidden="true">
     <!-- 1: glitch -->
     <symbol id="close-1" viewBox="0 0 24 24">

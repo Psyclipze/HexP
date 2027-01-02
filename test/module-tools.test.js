@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hexCells, moduleCells } from "../ui/honeycomb.js";
 import {
-  buttonToolSlots, cellAt, ownedButtonTools, toolCellPosition, validButtonTools, visibleButtonTools,
+  buttonToolSlots, cellAt, ownedButtonTools, paletteToolCells, reservedTextToolCells, textToolSlots,
+  toolCellPosition, validButtonTools, visibleButtonTools,
 } from "../ui/module-tools.js";
+import { createLabeledInput } from "../ui/text-tools.js";
 
 const module = {
   id: "toolbox", width: 240, height: 240, anchor: { x: 0, y: 0 }, offset: { x: 100, y: 50 },
@@ -65,4 +67,38 @@ test("saved tools reject duplicate identities, invalid coordinates and altered p
   assert.equal(validButtonTools([{ ...tool, position: { q: 1.5, r: 2 } }], module), false);
   assert.equal(validButtonTools([{ ...tool, action: "minimize" }], module), false);
   assert.equal(validButtonTools([{ id: "button-1", type: "button", action: null }], module), true);
+});
+
+test("a grouped text tool disappears when it cannot fit and returns unchanged", () => {
+  const saved = { ...module, content: {
+    textTools: createLabeledInput("label", "input", "group", toolCellPosition(module, cells[12]), "Name", "draft"),
+  } };
+  const visible = textToolSlots(saved, cells);
+  assert.deepEqual(visible.map(({ tool }) => tool.id), ["label", "input"]);
+  const occupied = [visible[1].cells[0]];
+  assert.deepEqual(textToolSlots(saved, cells, occupied), []);
+  assert.equal(reservedTextToolCells(saved, cells).length, 5);
+  assert.equal(reservedTextToolCells(saved, cells.slice(0, 14)).length, 2);
+  assert.equal(saved.content.textTools[1].text, "draft");
+  assert.deepEqual(textToolSlots(saved, cells).map(({ tool }) => tool.id), ["label", "input"]);
+});
+
+test("palette excludes control cells even when geometry came from a separate cell list", () => {
+  const slots = buttonToolSlots(module, visibleButtonTools(module, true, false), cells);
+  const separateCells = cells.map((cell) => ({ ...cell }));
+  const palette = paletteToolCells(module, slots, separateCells);
+  assert.equal(palette.length, 5);
+  assert.ok(palette.every((cell) => !slots.some((slot) =>
+    cell.x === slot.cell.x && cell.y === slot.cell.y)));
+});
+
+test("palette rearranges around saved text tools when more controls become visible", () => {
+  const saved = { ...module, content: {
+    textTools: createLabeledInput("label", "input", "group", toolCellPosition(module, cells[12]), "Name", "draft"),
+  } };
+  const slots = buttonToolSlots(saved, visibleButtonTools(saved, true, false), cells);
+  const palette = paletteToolCells(saved, slots, cells);
+  assert.equal(palette.length, 5);
+  assert.ok(palette.every((cell) => !reservedTextToolCells(saved, cells).includes(cell)));
+  assert.equal(textToolSlots(saved, cells, [...slots.map((slot) => slot.cell), ...palette]).length, 2);
 });

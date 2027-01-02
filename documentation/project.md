@@ -64,7 +64,8 @@ This does not establish every larger formation or multiple main windows. See the
   Opening Toolbox restores its saved shape,
   attachments, contents and maximized/restore layouts, or focuses its existing
   host. Future named-module links should reuse the same group-reopen mechanism.
-- The toolbox has Placeholder and Button tools integrated into grid cells.
+- The toolbox has Placeholder, Button, Label, Input and Labeled Input tools
+  integrated into grid cells.
   Placeholder has no plus icon, stays green through hover/drag, and shows its
   name as a tooltip. Its new module starts at 240 x 240 but can shrink to one
   cell and grow again. Pressing the tool with the left button immediately creates
@@ -87,11 +88,22 @@ This does not establish every larger formation or multiple main windows. See the
   through Split/Join, maximize/restore and restart. Larger tools may later span
   modules; this is not implemented.
 - Right-drag the Button toolbox cell to create an unassigned button in an open
-  module. It creates no native window. A simple right-click instead opens a
-  native context menu; custom tools can be removed in build mode, but predefined
-  tools cannot. The eventual grid-integrated menu should flip cells around the
-  target or in a line; implementation and layout are still open. Button action
-  configuration and input-field tools remain future work.
+  module. It creates no native window. A simple right-click opens a
+  grid-integrated six-cell ring around the target, with Remove at top-right;
+  custom tools can be removed in build mode, but predefined tools cannot. The
+  ring rotates and grows into view above the grid, with upper-layer hover and a
+  shadow confined to the lower grid. It exits in reverse; a removed button flips
+  away. The user reports that the latest behavior works as intended. Button
+  action configuration remains future work.
+- Label and single-line Input are separately placeable module-owned tools; the
+  Labeled Input preset starts as a one-cell label and four-cell input. Their
+  widths resize independently in build mode, and a label resize moves its
+  attached input. Edit labels and split grouped pairs through the context menu;
+  adjacent standalone labels and inputs can join again. Their state survives
+  tested host transitions and restart. Legacy nonempty sample text is migrated
+  when five free cells exist; otherwise it is retained and migration retried.
+  The user accepted input focus, line masking and hover; broader physical and
+  visual review remains open.
 - Hole, overlap and ordered tile-group support exists in the model only; those
   definitions are not yet rendered or saved. Control flips are not the future
   content-reveal system.

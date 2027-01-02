@@ -521,8 +521,13 @@ async function drive() {
       `${hits.slice(inside.length)} expected ${status().handle}`);
 
     console.log("input");
+    for (const id of ["main", "toolbox"]) {
+      const added = await page(`window.electronAPI.createTextTool(${JSON.stringify(id)}, "input", { q: 0, r: 2 })`);
+      if (!added.ok) throw new Error(`Could not add ${id} input: ${added.error}`);
+    }
+    await sleep(200);
     const typeInto = async (id, text) => {
-      const box = await page(`(() => { const r = document.querySelector('input[aria-label="${id} text"]')
+      const box = await page(`(() => { const r = document.querySelector('input[aria-label="${id} input"]')
         .getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       const bounds = host.getBounds();
       started = null;
@@ -530,7 +535,7 @@ async function drive() {
       await mouse("mouseUp", { x: box.x + bounds.x, y: box.y + bounds.y }, {}, 100);
       for (const character of text) host.webContents.sendInputEvent({ type: "char", keyCode: character });
       await sleep(200);
-      return page(`document.querySelector('input[aria-label="${id} text"]').value`);
+      return page(`document.querySelector('input[aria-label="${id} input"]').value`);
     };
     host.focus();
     check("typing works in the main module", await typeInto("main", "abc") === "abc");
@@ -550,7 +555,7 @@ async function drive() {
       detached?.id === "toolbox");
     check("the detached toolbox retains its live input",
       await detachedHost?.webContents.executeJavaScript(
-        `document.querySelector('input[aria-label="toolbox text"]').value`,
+        `document.querySelector('input[aria-label="toolbox input"]').value`,
       ) === "xyz");
     const detachedArea = detached.area;
     await detachedHost.webContents.executeJavaScript("window.electronAPI.toggleMaximize()");
@@ -566,7 +571,7 @@ async function drive() {
       BrowserWindow.getAllWindows().length === 1, 5000);
     check("programmatic join returns the same toolbox to the main host",
       firstJoinReady && Object.keys(await modules()).join() === "main,toolbox" &&
-      await page(`document.querySelector('input[aria-label="toolbox text"]').value`) === "xyz");
+      await page(`document.querySelector('input[aria-label="toolbox input"]').value`) === "xyz");
 
     await splitButton();
     const secondDetachReady = await waitUntil(() =>
@@ -600,7 +605,7 @@ async function drive() {
     await sleep(800);
     check("dragging a detached toolbox to the grid rejoins it",
       BrowserWindow.getAllWindows().length === 1 && Object.keys(await modules()).join() === "main,toolbox" &&
-      await page(`document.querySelector('input[aria-label="toolbox text"]').value`) === "xyz");
+      await page(`document.querySelector('input[aria-label="toolbox input"]').value`) === "xyz");
     cursor = { ...rest };
 
     const splitOff = async () => {

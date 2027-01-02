@@ -3,6 +3,7 @@
   --window-tint: rgba(20, 20, 28, 0.1);
   --build-tint: rgba(57, 255, 182, 0.16);
   --tool-tint: rgba(57, 255, 182, 0.12);
+  --label-color: 15, 40, 35;
 }
 
 html,
@@ -21,6 +22,15 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+#menu-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
 }
 
 #honeycomb-cells {
@@ -108,6 +118,122 @@ body {
   100% { transform: scaleX(1); opacity: 1; }
 }
 
+@keyframes grid-context-menu-ring-appear {
+  0% { transform: rotate(-60deg) scale(0); opacity: 0; }
+  100% { transform: rotate(0) scale(1); opacity: 1; }
+}
+
+@keyframes grid-context-menu-shadow-appear {
+  0%, 75% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes grid-context-menu-cutouts-appear {
+  0% { transform: rotate(-60deg) scale(0); }
+  100% { transform: rotate(0) scale(1); }
+}
+
+@keyframes grid-context-menu-ring-disappear {
+  0% { transform: rotate(0) scale(1); opacity: 1; }
+  100% { transform: rotate(-60deg) scale(0); opacity: 0; }
+}
+
+@keyframes grid-context-menu-cutouts-disappear {
+  0% { transform: rotate(0) scale(1); }
+  100% { transform: rotate(-60deg) scale(0); }
+}
+
+@keyframes grid-context-menu-shadow-disappear {
+  0% { opacity: 1; }
+  25%, 100% { opacity: 0; }
+}
+
+@keyframes tool-removal-flip {
+  0% { transform: scaleX(1); opacity: 1; }
+  50%, 100% { transform: scaleX(0); opacity: 0; }
+}
+
+.grid-context-menu-ring,
+.grid-context-menu {
+  animation: grid-context-menu-ring-appear 360ms ease-out;
+}
+
+.grid-context-menu-ring {
+  transform-box: view-box;
+}
+
+.grid-context-menu-cutouts {
+  transform-box: view-box;
+  animation: grid-context-menu-cutouts-appear 360ms ease-out;
+}
+
+.grid-context-menu-shadows {
+  animation: grid-context-menu-shadow-appear 360ms ease-out;
+  pointer-events: none;
+}
+
+.grid-context-menu-shadow-shapes {
+  fill: rgba(0, 0, 0, 0.8);
+  transform: translate(7px, 8px);
+  filter: blur(4px);
+}
+
+.grid-context-menu-ring-tile {
+  fill: rgba(19, 40, 40, 0.84);
+  pointer-events: visiblePainted;
+}
+
+.grid-context-menu-ring-tile.grid-context-menu-remove-tile {
+  fill: rgba(115, 36, 34, 0.88);
+}
+
+.grid-context-menu-ring-outline {
+  fill: none;
+  stroke: rgba(178, 255, 231, 0.7);
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+
+.grid-context-menu {
+  z-index: 5;
+  background: transparent;
+}
+
+.grid-context-menu.disabled {
+  background: transparent;
+  opacity: 0.4;
+  cursor: default;
+}
+
+.grid-context-menu:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.grid-context-menu-ring.grid-context-menu-closing,
+.grid-context-menu.grid-context-menu-closing {
+  animation: grid-context-menu-ring-disappear 360ms ease-in forwards;
+  pointer-events: none;
+}
+
+.grid-context-menu-ring.grid-context-menu-closing .grid-context-menu-ring-tile {
+  pointer-events: none;
+}
+
+.grid-context-menu-cutouts.grid-context-menu-closing {
+  animation: grid-context-menu-cutouts-disappear 360ms ease-in forwards;
+}
+
+.grid-context-menu-shadows.grid-context-menu-closing {
+  animation: grid-context-menu-shadow-disappear 360ms ease-in forwards;
+}
+
+.tool-removal-ghost {
+  z-index: 4;
+  pointer-events: none;
+  transform-origin: center;
+  animation: tool-removal-flip 360ms ease-in-out forwards;
+}
+
 .control-flip-tile,
 .control-flip-in use,
 .control-flip-ghost use {
@@ -124,6 +250,15 @@ body {
 .control-flip-ghost use { animation-name: control-icon-out; }
 
 @media (prefers-reduced-motion: reduce) {
+  .grid-context-menu-ring,
+  .grid-context-menu-ring.grid-context-menu-closing,
+  .grid-context-menu-cutouts,
+  .grid-context-menu-cutouts.grid-context-menu-closing,
+  .grid-context-menu,
+  .grid-context-menu.grid-context-menu-closing,
+  .grid-context-menu-shadows,
+  .grid-context-menu-shadows.grid-context-menu-closing,
+  .tool-removal-ghost,
   .control-flip-tile,
   .control-flip-in use,
   .control-flip-ghost use { animation-duration: 1ms; }
@@ -149,22 +284,11 @@ body {
   text-shadow: 0 0 3px #000;
 }
 
-.module-content h1 {
-  margin: 0 0 6px;
-  font-size: 14px;
-}
-
-.module-content input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 4px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff;
-}
-
 .placeholder-tool,
-.button-tool {
+.button-tool,
+.text-palette-label,
+.text-palette-input,
+.text-palette-labeled-input {
   position: fixed;
   z-index: 1;
   padding: 0;
@@ -172,10 +296,14 @@ body {
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
   background: transparent;
   cursor: grab;
+  color: #39ffb6;
 }
 
 .placeholder-tool:hover,
-.button-tool:hover {
+.button-tool:hover,
+.text-palette-label:hover,
+.text-palette-input:hover,
+.text-palette-labeled-input:hover {
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -185,9 +313,88 @@ body {
 }
 
 .placeholder-tool:disabled,
-.button-tool:disabled {
+.button-tool:disabled,
+.text-palette-label:disabled,
+.text-palette-input:disabled,
+.text-palette-labeled-input:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.text-tool {
+  position: fixed;
+  z-index: 2;
+  color: #fff;
+  font: 13px system-ui, sans-serif;
+}
+
+.text-tool[hidden],
+.text-tool-resize[hidden] {
+  display: none;
+}
+
+.text-tool-body {
+  box-sizing: border-box;
+  position: absolute;
+  left: 0;
+  width: 100%;
+  color: #fff;
+  font: inherit;
+}
+
+.text-tool-label .text-tool-body {
+  top: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0 7px;
+  clip-path: polygon(20px 0, calc(100% - 20px) 0, 100% 25%, 100% 75%,
+    calc(100% - 20px) 100%, 20px 100%, 0 75%, 0 25%);
+  background: rgba(var(--label-color), 0.6);
+  text-shadow: 0 0 3px #000;
+}
+
+.text-tool-input .text-tool-body {
+  left: 1px;
+  top: calc(25% + 1px);
+  width: calc(100% - 2px);
+  height: calc(50% - 2px);
+  padding: 2px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  user-select: text;
+}
+
+.text-tool-input .text-tool-body:focus {
+  outline: 1px solid rgb(from rgb(var(--label-color)) calc(r * 3) calc(g * 3) calc(b * 3));
+  outline-offset: -2px;
+}
+
+.text-tool-resize {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: 12px;
+  width: 7px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: rgba(57, 255, 182, 0.65);
+  cursor: ew-resize;
+}
+
+.text-tool-label-editor {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 11px;
+  width: 100%;
+  box-sizing: border-box;
+  color: #fff;
+  background: #18332c;
+  user-select: text;
 }
 
 .tool-drag-preview {

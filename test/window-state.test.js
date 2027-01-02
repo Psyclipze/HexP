@@ -75,6 +75,25 @@ test("invalid owned tools are rejected in standalone and grouped saved layouts",
   assert.equal(errors.mock.callCount(), 2);
 });
 
+test("invalid saved text tool groups are rejected in standalone and grouped layouts", (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "hexp-text-tools-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const file = path.join(folder, "window-state.json");
+  const layout = {
+    area: { x: 10, y: 20, width: 400, height: 350 },
+    anchor: { x: 0, y: 0 }, maximized: false,
+    content: { textTools: [
+      { id: "label", type: "label", position: { q: 0, r: 1 }, width: 1, text: "Name", groupId: "g" },
+    ] },
+  };
+  const errors = t.mock.method(console, "error", () => {});
+  saveWindowState(file, "main", layout);
+  saveGroupState(file, [{ id: "main", members: [{ id: "main", position: { q: 0, r: 0 }, layout }] }]);
+  assert.equal(loadWindowState(file, "main", 200, 150), null);
+  assert.deepEqual(loadGroupState(file), []);
+  assert.equal(errors.mock.callCount(), 2);
+});
+
 test("a window saved on a screen that is gone is centred, keeping its size", () => {
   const primary = { x: 0, y: 0, width: 1920, height: 1040 };
   const second = { x: 1920, y: 0, width: 1920, height: 1040 };

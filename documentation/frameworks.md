@@ -52,8 +52,8 @@ The libraries are listed in `binding.gyp`.
 - Tests use Node.js' built-in `node:test`.
 - Window positions are stored as JSON with Node.js' `fs`.
 - Owned button tools and their positions/removals use the same saved module
-  content. Current context menus use Electron's built-in `Menu`; the planned
-  grid-cell menu does not yet replace it. Neither needs an additional package.
+  content. The grid-cell context menu uses the existing SVG renderer and native
+  host shape; it needs no additional package.
 
 ## Running a packaged app
 

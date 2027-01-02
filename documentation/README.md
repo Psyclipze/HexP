@@ -21,14 +21,15 @@ built. What has only been checked in part is listed
 Attached modules share one native window and a detached module gets its own.
 Current module types are main, toolbox and empty placeholders. Hosts manage
 attachments; each module owns its button tools, including predefined controls.
-The toolbox has Placeholder and Button grid cells. Placeholder creates a 240 x 240 module that can
+The toolbox has Placeholder, Button, Label, Input and Labeled Input grid cells.
+Placeholder creates a 240 x 240 module that can
 be resized to one cell. Placeholders may be standalone only in build mode;
 leaving build mode requires them to be attached or deleted. Main/toolbox and
 three-module attachment cases are tested, not every larger formation.
 In build mode, right-drag tools within their owner or right-click to remove
 custom tools; predefined tools cannot be removed. The new Button tool is
-unassigned. Grid-integrated context menus, configurable actions and larger or
-cross-module tools remain future work.
+unassigned. Text tools occupy whole cells within their owning module.
+Configurable actions and cross-module tools remain future work.
 See the [hybrid roadmap](./hybrid-hosting-roadmap.md) and
 [shared-host experiment](./experiments/shared-host.md). The earlier version, with
 one native window per module, was removed; its record is in
@@ -74,8 +75,9 @@ one native window per module, was removed; its record is in
 | Red close hover that keeps the blur | Translucent red fill | Done | [Buttons](./experiments/controls.md#hover-colours) |
 | Circuit-style icons | SVG symbols; other styles kept as alternatives | Done | [Icons](./experiments/controls.md#icons) |
 | Modules own movable button tools, including their default controls | Stable tool identities and saved local grid positions; right-drag within the owner in build mode; keep existing actions and host attachment behavior | Done (focused unit/Electron checks and user quick test) | [Owned tools](./experiments/controls.md#owned-button-tools) |
-| Right-click tools to remove custom ones, not predefined controls | Native context menu on a stationary right-click; 4px separates dragging; removal is build-only and revalidated before saving | Done (renderer/Electron checks and user quick test); grid-cell menu is future work | [Owned tools](./experiments/controls.md#owned-button-tools) |
+| Right-click tools to remove custom ones, not predefined controls | Raised ring has upper-layer hover, rotating entrance and reverse exit; Remove is build-only and revalidated, with a button-removal flip | Done for tested behavior (automated checks pass and user reports it works as intended; exhaustive edge cases remain open) | [Owned tools](./experiments/controls.md#owned-button-tools) |
 | Add an unassigned Button tool from a toolbox grid cell | Circuit-style button icon; right-drag from attached or detached toolbox onto a free module cell without creating a window | Done (focused Electron checks and user quick test); action configuration and larger tools deferred | [Owned tools](./experiments/controls.md#owned-button-tools) |
+| Reusable label, single-line input and splittable labeled-input tools | Module-owned tools, independent widths, label editing, Split, line masking and input hover | Partly (automated checks pass; user accepted input focus, line masking and hover; broader review remains open) | [Text tools](./experiments/controls.md#text-tools) |
 | Tiles press down under the cursor, with their neighbours | Individual tiles with shared corners that move in depth | Done | [Tile hover](./experiments/controls.md#tile-hover) |
 | Toolbox button opens one toolbox | Opens its saved formation, including attachments; repeated clicks focus the existing host | Done (automated Electron checks; toolbox is a placeholder) | [Saved formations](./experiments/preview-and-state.md#saved-formations) |
 | Add placeholder modules from the toolbox grid | Use a persistently green grid cell without an icon, with a hover tooltip; brighten on hover and strengthen on drag; create a cell-clipped host under the cursor on press, then snap or keep it independent in build mode | Done (automated checks and user quick test) | [Live palette drag](./experiments/controls.md#live-palette-drag) |
@@ -119,6 +121,11 @@ one native window per module, was removed; its record is in
   Placeholder sizing/controls, the warning ripple, owned tools, context menus,
   saved tool state and ordinary actions were reported working. The retained
   build icon still has no separate explicit review.
+- Exhaustive raised context-menu physical input, including grid-edge and
+  work-area-boundary cases beyond the user's general acceptance.
+- Physical and visual review of text-tool placement, resizing, editing, grouping
+  and persistence, including constrained modules; input focus, line masking and
+  hover were accepted separately.
 - Focus preservation and richer live content across host changes.
 - Flicker in frame sequences when snapping and separating.
 - Measured live palette-drag frame stability beyond the user's quick check
@@ -130,12 +137,13 @@ one native window per module, was removed; its record is in
 - F5 launch from VS Code was not pressed by the assistant; the same command
   (`electron.exe .`) was run.
 
-Latest full unit run: 69 tests passed, along with both focused Electron suites.
-The subsequent context-menu changes passed renderer and button-tool Electron
-checks. On 2027-01-02 the user quickly tested the latest checklist and reported
-all items working. This is smoke-test acceptance, not exhaustive testing. The full
-native-window regression failed its native hit-test check twice; the other
-checks passed. See [testing](./experiments/testing.md) for the diagnostic and
+Latest full unit run: 78 tests passed. Focused text-tool, button-tool and
+placeholder Electron regressions passed.
+On 2027-01-02 the user reported the latest raised context-menu behavior works
+as intended, after the earlier builder/tool checklist was also accepted. This
+is acceptance of tested behavior, not exhaustive testing. The full
+native-window regression still failed its native hit-test check; the restart
+stage did not run. See [testing](./experiments/testing.md) for the diagnostic and
 remaining scope.
 
 ## Keeping this up to date

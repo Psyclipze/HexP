@@ -27,11 +27,16 @@ the warning ripple, owned button movement/creation, context menus/removal,
 saved tool state and existing actions, with no reported visible drag artifacts.
 This closes those basic manual checks, not exhaustive focus, frame-sequence,
 taskbar or multi-display validation.
-Owned button tools have now been prioritized and implemented. All 69 unit
-tests and both focused Electron suites pass. The
+Owned button tools have now been prioritized and implemented. All 78 unit
+tests and the focused button, placeholder and text-tool Electron suites pass. The
 [button-tool regression](../e2e/button-tools.mjs) covers editing, creation,
-ownership, actions and saved positions. The subsequent menu changes passed
-renderer and button-tool checks; the user has now accepted their quick manual test.
+ownership, actions and saved positions. The user also reports that the latest
+raised context-menu behavior works as intended. This acceptance does not
+establish exhaustive edge, display or physical-input coverage.
+The [text-tool regression](../e2e/text-tool-state.mjs) covers simulated
+placement, editing, resizing, grouping, host transitions, persistence and
+legacy text migration. The user accepted input focus, line masking and the
+revised hover; broader text-tool review remains open.
 
 The additions fit the hybrid design; they do not replace it or settle the
 deferred module-dependency and multi-display decisions. Build mode intentionally
@@ -50,7 +55,8 @@ Important implementation gaps, rather than changes to the agreed direction:
   has automated coverage and the user's quick visual acceptance.
 - Button-tool identity, ownership, grid placement and persistence are now
   implemented ahead of the wider element work. Right-dragging stays inside
-  the owner in build mode. General overlapping ownership, multi-cell tools,
+  the owner in build mode. Label and input tools can occupy multiple cells.
+  General overlapping ownership,
   tools spanning modules and action configuration remain later work.
 - Live palette drags now create and move the new host under the cursor, then
   reuse host snapping on release. The legacy programmatic `placePlaceholder`
@@ -167,10 +173,34 @@ separate-window app. Still images alone do not prove the absence of flicker.
   and focused Electron checks plus user quick test).
 - [x] Review owned button tools with physical mouse input and visually
   (user quick checklist test on 2027-01-02).
-- [ ] Replace the native boxed context menu with grid-integrated cell flips,
-  around the target or in a line; layout and implementation remain future work.
-- [ ] Extend tools to configurable actions, larger footprints and cross-module
+- [x] Obtain a quick user review of the grid-integrated menu.
+  A six-cell ring rotates and grows from its centre above the grid, with Remove
+  at top-right. Its offset shadow is confined to the lower grid; hover targets
+  the upper ring. The ring reverses its entrance on dismissal, and a removed
+  button flips away. The native region and blur include the ring until its exit
+  finishes. Automated Windows checks cover these interactions, shadow and edge
+  pixels, region restoration, removal and the maximized boundary. On 2027-01-02
+  the user reported that it works as intended. Predefined and out-of-build-mode
+  removal remain disabled. Exhaustive physical-input and display-boundary cases
+  remain unverified.
+- [ ] Extend tools to configurable actions, other larger footprints and cross-module
   spans or ownership transfer when needed.
+- [x] Add reusable label and single-line input tools and a labeled-input preset
+  composed of both. Keep all occupied cells inside the owning module and reject
+  collisions. The labeled input starts with a one-cell label and a four-cell
+  input; preserve existing sample input text when replacing it. If migration
+  lacks space, retain the old text and retry after layout changes.
+- [x] Allow the input and label widths to be resized independently in whole
+  cells using their right edges in build mode. Resizing an attached label moves
+  its input to keep them joined. Height remains fixed. If a module becomes too
+  small, temporarily hide the tool without losing its contents.
+- [x] Add label text editing to the right-click menu and put Split on the
+  right side of the labeled-input menu, producing separately usable tools.
+  Persist placement, widths, grouping and contents.
+- [x] Review the input focus tint, outline masking and hover; the user reported
+  satisfaction on 2027-01-02. Automated simulated-input and app-pixel checks pass.
+- [ ] Visually and physically review text-tool placement, editing, resizing,
+  grouping, host transitions and persistence, including constrained modules.
 
 ## 2. Attach and detach
 
@@ -357,15 +387,18 @@ verified together. Baseline tests for separate windows are not proof for it.
 
 ## Next implementation and remaining gates
 
-Toolbox now has Placeholder and Button grid cells. Placeholders can resize to
+Toolbox now has Placeholder, Button, Label, Input and Labeled Input grid cells. Placeholders can resize to
 one cell while remaining temporary standalone windows only in build mode.
 Modules own movable button tools, and simple right-click menus remove custom
 tools while protecting predefined ones. The user accepted the latest checklist
 in a quick test; those basic manual checks are done.
 
-The planned grid-integrated context menu and input-field tool are listed in
-[todo](../todo.md). The remaining hosting gates include exhaustive stage 2
-input and attach/detach-frame validation, focus handling and lifecycle checks.
+The user accepted the current grid-integrated context menu and input focus,
+line masking and hover. Label and input tools have focused automated coverage;
+broader manual review remains.
+The remaining hosting gates include
+exhaustive stage 2 input and attach/detach-frame validation, focus handling
+and lifecycle checks.
 Explain the proposed
 implementation briefly and obtain the user's approval before starting another
 roadmap implementation.

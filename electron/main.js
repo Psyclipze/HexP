@@ -1,9 +1,9 @@
-import { app, BrowserWindow, ipcMain, Menu, screen } from "electron";
+import { app, BrowserWindow, ipcMain, screen } from "electron";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cornerAnchor, hexCells, hexCorners, HEX_RADIUS, HEX_WIDTH, moduleCells, notched } from "../ui/honeycomb.js";
+import { cellShape, cornerAnchor, hexCells, hexCorners, HEX_RADIUS, HEX_WIDTH, moduleCells, notched } from "../ui/honeycomb.js";
 import {
   attachModule,
   formationCells,
@@ -19,8 +19,12 @@ import { compareHexSnaps, findHexSnap, resizeLayout, screenToGrid, shiftLayout }
 import { createModuleModel } from "./module-model.js";
 import { applyPreview } from "./window-preview.js";
 import {
-  buttonToolSlots, cellAt, defaultButtonTools, ownedButtonTools, paletteToolCells, toolCellPosition, visibleButtonTools,
+  buttonToolSlots, cellAt, defaultButtonTools, ownedButtonTools, paletteToolCells, reservedTextToolCells,
+  toolCellPosition, visibleButtonTools,
 } from "../ui/module-tools.js";
+import {
+  createLabeledInput, createTextTool, resizeTextTool, splitTextTools, textToolsFit, validTextTools,
+} from "../ui/text-tools.js";
 
 const require = createRequire(import.meta.url);
 const native = require("../build/Release/hex_blur.node");
@@ -46,6 +50,7 @@ const hosts = new Map();
 const moduleContent = new Map();
 const snapGuards = new Map();
 const placeholderDrags = new Map();
+const legacyTextWarnings = new Set();
 let hostSequence = 0;
 let controlTransitionSequence = 0;
 let moduleAlertSequence = 0;
@@ -132,6 +137,40 @@ function recordModules(record, modules) {
   for (const module of modules) {
     const previousContent = moduleContent.get(module.id) ?? module.content ?? { text: "" };
     const content = { ...previousContent, tools: ownedButtonTools({ ...module, content: previousContent }) };
+    let migratedText = false;
+    if ((module.id === LEAD || module.id === TOOLBOX) &&
+        typeof content.text === "string" && content.text.length) {
+      const pageModule = {
+        id: module.id, content, width: module.area.width, height: module.area.height,
+        anchor: module.anchor, offset: { x: module.area.x, y: module.area.y },
+      };
+      const cells = moduleCells(pageModule, [], false);
+      const primary = (modules.find((item) => item.id === LEAD) ??
+        modules.find((item) => !isPlaceholder(item)) ?? modules[0]).id;
+      const tools = visibleButtonTools(pageModule, module.id === primary, modules.length > 1);
+      const slots = buttonToolSlots(pageModule, tools, cells);
+      const occupiedCells = [...slots.map((slot) => slot.cell), ...paletteToolCells(pageModule, slots, cells)];
+      occupiedCells.push(...reservedTextToolCells(pageModule, cells));
+      const occupied = occupiedCells.map((cell) => toolCellPosition(pageModule, cell));
+      const available = cells.map((cell) => toolCellPosition(pageModule, cell));
+      const labelId = `label-${randomUUID()}`;
+      const inputId = `input-${randomUUID()}`;
+      const groupId = `group-${randomUUID()}`;
+      const position = available.find((point) => textToolsFit(
+        createLabeledInput(labelId, inputId, groupId, point, module.id, content.text), available, occupied));
+      if (position) {
+        content.textTools = [
+          ...(content.textTools ?? []),
+          ...createLabeledInput(labelId, inputId, groupId, position, module.id, content.text),
+        ];
+        delete content.text;
+        migratedText = true;
+        legacyTextWarnings.delete(module.id);
+      } else if (!legacyTextWarnings.has(module.id)) {
+        console.warn(`Cannot migrate ${module.id} text until the module has five free cells in one row`);
+        legacyTextWarnings.add(module.id);
+      }
+    }
     module.content = cloneContent(content);
     moduleContent.set(module.id, cloneContent(content));
 
@@ -165,6 +204,7 @@ function recordModules(record, modules) {
       Boolean(module.detached),
       Boolean(module.allowOverlap),
     );
+    if (current && migratedText) model.setModuleContent(module.id, content);
   }
 }
 
@@ -244,6 +284,7 @@ function setupHost(modules, id, options = {}) {
   recordModules(record, modules);
 
   let blurPoints = null;
+  let menuCells = [];
   let pendingShape = null;
   let readyResolve;
   let readyReject;
@@ -285,26 +326,48 @@ function setupHost(modules, id, options = {}) {
     }
   };
 
+  function shapeAndBlur(layout, bounds, baseCells) {
+    const shadowCells = menuCells.map(({ x, y }) => ({ x: x + 7, y: y + 8 }));
+    const overlayCells = [...menuCells, ...shadowCells];
+    const overlayShape = overlayCells.length
+      ? cellShape(overlayCells, Math.max(0, Math.floor(Math.min(...overlayCells.map((cell) => cell.y)) - HEX_RADIUS - 10)),
+        Math.min(bounds.height, Math.ceil(Math.max(...overlayCells.map((cell) => cell.y)) + HEX_RADIUS + 10)))
+        .map((rect) => {
+          const x = Math.max(0, rect.x);
+          return { ...rect, x, width: Math.min(bounds.width, rect.x + rect.width) - x };
+        }).filter((rect) => rect.width > 0)
+      : [];
+    const baseShape = record.drag && !record.paletteDrag
+      ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
+      : formationShape(layout.modules, baseCells, bounds.width);
+    const scale = screen.getDisplayMatching(bounds).scaleFactor;
+    blurPoints = Float32Array.from([...baseCells, ...menuCells].flatMap((cell) => hexCorners(cell).flat()),
+      (value) => value * scale);
+    return notched([...baseShape, ...overlayShape], bounds.width - 1, bounds.height - 1);
+  }
+
   function update() {
     if (window.isDestroyed()) return;
     const bounds = window.getBounds();
     const layout = hostLayout(record);
-    const cells = formationCells(layout.modules);
-    // Ordinary drags keep capture in this host; palette drags keep it in the toolbox.
-    const rects = record.drag && !record.paletteDrag
-      ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
-      : formationShape(layout.modules, cells, bounds.width);
-    const nativeShape = notched(rects, bounds.width - 1, bounds.height - 1);
+    const nativeShape = shapeAndBlur(layout, bounds, formationCells(layout.modules));
     if (record.paletteDrag) pendingShape = nativeShape;
     else {
       pendingShape = null;
       window.setShape(nativeShape);
     }
     window.setTitle(layout.modules.some((module) => module.id === LEAD) ? "HexP" : "HexP - Toolbox");
-    const scale = screen.getDisplayMatching(bounds).scaleFactor;
-    blurPoints = Float32Array.from(cells.flatMap((cell) => hexCorners(cell).flat()), (value) => value * scale);
     window.webContents.send("honeycomb-layout", layout);
   }
+
+  record.setMenuCells = (cells) => {
+    if (closing || window.isDestroyed()) return;
+    menuCells = cells;
+    const bounds = window.getBounds();
+    const layout = hostLayout(record);
+    window.setShape(shapeAndBlur(layout, bounds, formationCells(layout.modules)));
+    native.update(handle, blurPoints, 6);
+  };
 
   window.loadFile(path.join(__dirname, "..", "ui", "index.html")).catch((error) => {
     if (!record.cancelled) console.error(`Could not load host ${id}:`, error);
@@ -824,8 +887,10 @@ function toolPlacement(record, moduleId, position, movingId) {
     modules.find((item) => !isPlaceholder(item)) ?? modules[0]).id;
   const tools = visibleButtonTools(module, module.id === primary, modules.length > 1);
   const slots = buttonToolSlots(module, tools, cells, moduleCells(module, taken, false));
+  const palette = paletteToolCells(module, slots, cells);
   if (slots.some((slot) => slot.cell === cell && slot.tool.id !== movingId) ||
-      paletteToolCells(module, slots, cells).includes(cell)) {
+      palette.includes(cell) ||
+      reservedTextToolCells(module, cells).includes(cell)) {
     return { error: "That cell already contains a tool" };
   }
   return { module };
@@ -838,6 +903,66 @@ function saveButtonTools(record, moduleId, tools) {
   model.setModuleContent(moduleId, content);
   record.update();
   persist();
+}
+
+function textToolPlacement(record, moduleId, candidate, excludedIds = []) {
+  const modules = hostLayout(record).modules;
+  const module = modules.find((item) => item.id === moduleId);
+  if (!module) return { error: "The tool's owning module is not in this host" };
+  const taken = modules.filter((item) => item !== module)
+    .flatMap((item) => hexCells(item.width, item.height, item.anchor, item.offset));
+  const cells = moduleCells(module, taken, false);
+  const primary = (modules.find((item) => item.id === LEAD) ??
+    modules.find((item) => !isPlaceholder(item)) ?? modules[0]).id;
+  const tools = visibleButtonTools(module, module.id === primary, modules.length > 1);
+  const slots = buttonToolSlots(module, tools, cells);
+  const occupiedCells = [...slots.map((slot) => slot.cell), ...paletteToolCells(module, slots, cells)];
+  const available = cells.map((cell) => toolCellPosition(module, cell));
+  const occupied = occupiedCells.map((cell) => toolCellPosition(module, cell));
+  occupied.push(...reservedTextToolCells(module, cells, excludedIds)
+    .map((cell) => toolCellPosition(module, cell)));
+  if (!textToolsFit(candidate, available, occupied)) {
+    return { error: "The text tool must fit on free cells inside its owning module" };
+  }
+  return { module };
+}
+
+function saveTextTools(record, moduleId, tools, redraw = true) {
+  if (!validTextTools(tools)) throw new TypeError("Cannot save invalid text tools");
+  const module = hostModules(record).find((item) => item.id === moduleId);
+  if (!module) throw new Error(`Cannot save text tools for missing module: ${moduleId}`);
+  const content = { ...module.content, textTools: tools };
+  moduleContent.set(moduleId, cloneContent(content));
+  model.setModuleContent(moduleId, content);
+  if (redraw) record.update();
+  persist();
+}
+
+function textToolUnit(tools, toolId) {
+  const tool = tools.find((item) => item.id === toolId);
+  if (!tool) return null;
+  return tool.groupId === undefined ? [tool] : tools.filter((item) => item.groupId === tool.groupId);
+}
+
+function newTextTools(kind, position, preview = false) {
+  const id = (type) => preview ? `preview-${type}` : `${type}-${randomUUID()}`;
+  return kind === "labeled-input"
+    ? createLabeledInput(id("label"), id("input"), id("group"), position)
+    : [createTextTool(kind, id(kind), position)];
+}
+
+function joinAdjacentTextTool(record, moduleId, tools, toolId) {
+  const moved = tools.find((item) => item.id === toolId);
+  if (!moved || moved.groupId !== undefined) return tools;
+  const neighbour = tools.find((item) => item.id !== moved.id && item.groupId === undefined &&
+    item.type !== moved.type && item.position.r === moved.position.r &&
+    (moved.type === "label" ? moved.position.q + moved.width === item.position.q
+      : item.position.q + item.width === moved.position.q));
+  if (!neighbour) return tools;
+  const groupId = `group-${randomUUID()}`;
+  const pair = [moved, neighbour].map((item) => ({ ...item, groupId }));
+  if (textToolPlacement(record, moduleId, pair, pair.map((item) => item.id)).error) return tools;
+  return tools.map((item) => pair.find((member) => member.id === item.id) ?? item);
 }
 
 function removeButtonTool(record, moduleId, toolId) {
@@ -859,22 +984,147 @@ function registerIpc() {
     console.warn(`Cannot ${action}: build mode is off`);
     return false;
   };
+  const textToolHost = (event, moduleId) => {
+    const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    const module = record && hostModules(record).find((item) => item.id === moduleId);
+    return module ? { record, module } : null;
+  };
+  ipcMain.handle("text-tool-create", (event, moduleId, kind, position) => {
+    if (!buildMode) return buttonToolError("Cannot add a text tool: build mode is off");
+    const host = textToolHost(event, moduleId);
+    if (!host) return buttonToolError("Cannot add a text tool: its owning module is not in this host");
+    if (!["label", "input", "labeled-input"].includes(kind) ||
+        !Number.isSafeInteger(position?.q) || !Number.isSafeInteger(position?.r) ||
+        (kind === "labeled-input" && !Number.isSafeInteger(position.q + 1))) {
+      return buttonToolError("Cannot add a text tool: invalid type or position");
+    }
+    const created = newTextTools(kind, position);
+    const placement = textToolPlacement(host.record, moduleId, created);
+    if (placement.error) return buttonToolError(placement.error);
+    const updated = [...(host.module.content?.textTools ?? []), ...created];
+    saveTextTools(host.record, moduleId, joinAdjacentTextTool(host.record, moduleId, updated, created[0].id));
+    return { ok: true, ids: created.map((tool) => tool.id) };
+  });
+  ipcMain.handle("text-tool-edit", (event, moduleId, toolId, text) => {
+    const host = textToolHost(event, moduleId);
+    if (!host || typeof text !== "string") return buttonToolError("Cannot edit text: invalid host or text");
+    const tools = host.module.content?.textTools ?? [];
+    const tool = tools.find((item) => item.id === toolId);
+    if (!tool) return buttonToolError("Cannot edit an unknown text tool");
+    if (tool.type === "label" && !buildMode) return buttonToolError("Cannot edit a label: build mode is off");
+    saveTextTools(host.record, moduleId, tools.map((item) => item.id === toolId ? { ...item, text } : item),
+      tool.type === "label");
+    return { ok: true };
+  });
+  ipcMain.handle("text-tool-resize", (event, moduleId, toolId, width) => {
+    if (!buildMode) return buttonToolError("Cannot resize a text tool: build mode is off");
+    const host = textToolHost(event, moduleId);
+    if (!host || !Number.isSafeInteger(width) || width < 1) {
+      return buttonToolError("Cannot resize a text tool: invalid host or width");
+    }
+    const tools = host.module.content?.textTools ?? [];
+    const unit = textToolUnit(tools, toolId);
+    if (!unit) return buttonToolError("Cannot resize an unknown text tool");
+    const target = unit.find((tool) => tool.id === toolId);
+    if (target.type === "label" && target.groupId !== undefined &&
+        !Number.isSafeInteger(target.position.q + width)) {
+      return buttonToolError("Cannot resize a text tool: width exceeds valid grid coordinates");
+    }
+    const candidate = resizeTextTool(unit, toolId, width);
+    const placement = textToolPlacement(host.record, moduleId, candidate, unit.map((item) => item.id));
+    if (placement.error) return buttonToolError(placement.error);
+    const byId = new Map(candidate.map((item) => [item.id, item]));
+    saveTextTools(host.record, moduleId, tools.map((item) => byId.get(item.id) ?? item));
+    return { ok: true };
+  });
+  ipcMain.handle("text-tool-move", (event, moduleId, toolId, position) => {
+    if (!buildMode) return buttonToolError("Cannot move a text tool: build mode is off");
+    const host = textToolHost(event, moduleId);
+    if (!host || !Number.isSafeInteger(position?.q) || !Number.isSafeInteger(position?.r)) {
+      return buttonToolError("Cannot move a text tool: invalid host or position");
+    }
+    const tools = host.module.content?.textTools ?? [];
+    const unit = textToolUnit(tools, toolId);
+    if (!unit) return buttonToolError("Cannot move an unknown text tool");
+    const target = unit.find((tool) => tool.id === toolId);
+    const dq = position.q - target.position.q;
+    const dr = position.r - target.position.r;
+    const candidate = unit.map((tool) => ({
+      ...tool, position: { q: tool.position.q + dq, r: tool.position.r + dr },
+    }));
+    const placement = textToolPlacement(host.record, moduleId, candidate, unit.map((item) => item.id));
+    if (placement.error) return buttonToolError(placement.error);
+    const byId = new Map(candidate.map((item) => [item.id, item]));
+    const updated = tools.map((item) => byId.get(item.id) ?? item);
+    saveTextTools(host.record, moduleId, joinAdjacentTextTool(host.record, moduleId, updated, toolId));
+    return { ok: true };
+  });
+  ipcMain.handle("text-tool-split", (event, moduleId, toolId) => {
+    if (!buildMode) return buttonToolError("Cannot split a text tool: build mode is off");
+    const host = textToolHost(event, moduleId);
+    if (!host) return buttonToolError("Cannot split a text tool: its host is missing");
+    const tools = host.module.content?.textTools ?? [];
+    const tool = tools.find((item) => item.id === toolId);
+    if (!tool?.groupId) return buttonToolError("Cannot split an ungrouped text tool");
+    saveTextTools(host.record, moduleId, splitTextTools(tools, tool.groupId));
+    return { ok: true };
+  });
+  ipcMain.handle("text-tool-remove", (event, moduleId, toolId) => {
+    if (!buildMode) return buttonToolError("Cannot remove a text tool: build mode is off");
+    const host = textToolHost(event, moduleId);
+    if (!host) return buttonToolError("Cannot remove a text tool: its host is missing");
+    const tools = host.module.content?.textTools ?? [];
+    const unit = textToolUnit(tools, toolId);
+    if (!unit) return buttonToolError("Cannot remove an unknown text tool");
+    const removed = new Set(unit.map((item) => item.id));
+    saveTextTools(host.record, moduleId, tools.filter((item) => !removed.has(item.id)));
+    return { ok: true };
+  });
+  ipcMain.on("button-tool-menu-region", (event, cells) => {
+    const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    if (!record) {
+      console.warn("Cannot update a tool menu: its host is missing");
+      return;
+    }
+    const bounds = record.window.getBounds();
+    if (!Array.isArray(cells) || (cells.length !== 0 && cells.length !== 6) ||
+        cells.some((cell) => !Number.isFinite(cell?.x) || !Number.isFinite(cell?.y) ||
+          cell.x < 0 || cell.y < 0 || cell.x > bounds.width || cell.y > bounds.height)) {
+      console.warn("Cannot update a tool menu: invalid cell positions");
+      return;
+    }
+    record.setMenuCells(cells);
+  });
   ipcMain.handle("button-tool-menu", (event, moduleId, toolId) => {
     const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
     const module = record && hostModules(record).find((item) => item.id === moduleId);
     if (!module) return buttonToolError("Cannot open a tool menu: its owning module is not in this host");
-    const palette = moduleId === TOOLBOX && ["palette-button", "palette-placeholder"].includes(toolId);
+    const palette = moduleId === TOOLBOX &&
+      ["palette-button", "palette-placeholder", "palette-label", "palette-input", "palette-labeled-input"].includes(toolId);
     if (!palette && !ownedButtonTools(module).some((tool) => tool.id === toolId)) {
       return buttonToolError("Cannot open a menu for an unknown tool");
     }
     const predefined = palette || defaultButtonTools(module).some((tool) => tool.id === toolId);
-    const menu = Menu.buildFromTemplate([{
-      label: predefined ? "Remove tool (predefined)" : buildMode ? "Remove tool" : "Remove tool (build mode only)",
-      enabled: buildMode && !predefined,
-      click: () => removeButtonTool(record, moduleId, toolId),
-    }]);
-    menu.popup({ window: record.window });
-    return { ok: true };
+    return {
+      ok: true,
+      removable: buildMode && !predefined,
+      predefined,
+      inBuildMode: buildMode,
+    };
+  });
+  ipcMain.handle("button-tool-remove", (event, moduleId, toolId) => {
+    const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    if (!record) return buttonToolError("Cannot remove a tool: its host is missing");
+    const module = hostModules(record).find((item) => item.id === moduleId);
+    if (!module) return buttonToolError("Cannot remove a tool: its owning module is not in this host");
+    if (!building("remove a tool")) return buttonToolError("Cannot remove a tool: build mode is off");
+    if (defaultButtonTools(module).some((tool) => tool.id === toolId)) {
+      return buttonToolError("Cannot remove a predefined tool");
+    }
+    if (!ownedButtonTools(module).some((tool) => tool.id === toolId)) {
+      return buttonToolError("Cannot remove an unknown tool");
+    }
+    return removeButtonTool(record, moduleId, toolId);
   });
   ipcMain.handle("button-tool-move", (event, moduleId, toolId, position) => {
     if (!buildMode) return buttonToolError("Cannot move a tool: build mode is off");
@@ -890,13 +1140,14 @@ function registerIpc() {
     saveButtonTools(record, moduleId, tools.map((tool) => tool.id === toolId ? { ...tool, position } : tool));
     return { ok: true };
   });
-  ipcMain.on("button-tool-drag-start", (event) => {
+  ipcMain.on("button-tool-drag-start", (event, kind = "button") => {
     const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
-    if (!record || !hostModules(record).some((module) => module.id === TOOLBOX) || !buildMode) {
-      buttonToolError("Cannot add a button: open Toolbox in build mode first");
+    if (!record || !hostModules(record).some((module) => module.id === TOOLBOX) || !buildMode ||
+        !["button", "label", "input", "labeled-input"].includes(kind)) {
+      buttonToolError("Cannot add a tool: open Toolbox in build mode first");
       return;
     }
-    record.toolDrag = true;
+    record.toolDrag = kind;
   });
   ipcMain.on("button-tool-drag-move", (event) => {
     const source = [...hosts.values()].find((host) => host.window.webContents === event.sender);
@@ -913,8 +1164,11 @@ function registerIpc() {
           .flatMap((item) => hexCells(item.width, item.height, item.anchor, item.offset));
         const cell = cellAt(moduleCells(module, taken), point);
         if (!cell) continue;
-        preview = { x: cell.x, y: cell.y,
-          valid: !toolPlacement(record, module.id, toolCellPosition(module, cell)).error };
+        const position = toolCellPosition(module, cell);
+        const placement = source.toolDrag === "button"
+          ? toolPlacement(record, module.id, position)
+          : textToolPlacement(record, module.id, newTextTools(source.toolDrag, position, true));
+        preview = { x: cell.x, y: cell.y, valid: !placement.error, kind: source.toolDrag };
         break;
       }
       record.window.webContents.send("button-tool-preview", preview);
@@ -923,6 +1177,7 @@ function registerIpc() {
   ipcMain.handle("button-tool-drag-end", (event, cancelled = false) => {
     const source = [...hosts.values()].find((host) => host.window.webContents === event.sender);
     if (!source?.toolDrag) return buttonToolError("Cannot add a button without a toolbox drag");
+    const kind = source.toolDrag;
     source.toolDrag = false;
     for (const record of hosts.values()) record.window.webContents.send("button-tool-preview", null);
     if (cancelled) return { ok: true };
@@ -938,11 +1193,19 @@ function registerIpc() {
         const cell = cellAt(moduleCells(module, taken), point);
         if (!cell) continue;
         const position = toolCellPosition(module, cell);
-        const placement = toolPlacement(record, module.id, position);
-        if (placement.error) return buttonToolError(placement.error);
-        saveButtonTools(record, module.id, [
-          ...ownedButtonTools(module), { id: `button-${randomUUID()}`, type: "button", action: null, position },
-        ]);
+        if (kind === "button") {
+          const placement = toolPlacement(record, module.id, position);
+          if (placement.error) return buttonToolError(placement.error);
+          saveButtonTools(record, module.id, [
+            ...ownedButtonTools(module), { id: `button-${randomUUID()}`, type: "button", action: null, position },
+          ]);
+        } else {
+          const created = newTextTools(kind, position);
+          const placement = textToolPlacement(record, module.id, created);
+          if (placement.error) return buttonToolError(placement.error);
+          const updated = [...(module.content?.textTools ?? []), ...created];
+          saveTextTools(record, module.id, joinAdjacentTextTool(record, module.id, updated, created[0].id));
+        }
         return { ok: true };
       }
     }
@@ -1025,7 +1288,7 @@ function registerIpc() {
     const record = findHostForModule(id);
     const module = record && hostModules(record).find((item) => item.id === id);
     if (!module) return;
-    if (content && Object.hasOwn(content, "tools")) {
+    if (content && (Object.hasOwn(content, "tools") || Object.hasOwn(content, "textTools"))) {
       console.warn("Use tool placement to change owned tools");
       return;
     }

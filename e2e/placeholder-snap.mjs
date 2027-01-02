@@ -891,7 +891,12 @@ if (!process.env.E2E_FOLDER) {
     });
     await waitFor(() => BrowserWindow.getAllWindows().length === 2, "independent group to form");
     assert.deepEqual((await modules(separateToolbox)).map((module) => module.id), ["toolbox", placeholder.id]);
-    await invoke(separateToolbox, "updateModuleContent", "toolbox", { text: "saved toolbox group" });
+    const textTool = await separateToolbox.webContents.executeJavaScript(
+      `window.electronAPI.createTextTool("toolbox", "input", { q: 0, r: 2 })`);
+    assert.equal(textTool.ok, true, textTool.error);
+    const edited = await separateToolbox.webContents.executeJavaScript(
+      `window.electronAPI.editTextTool("toolbox", ${JSON.stringify(textTool.ids[0])}, "saved toolbox group")`);
+    assert.equal(edited.ok, true, edited.error);
     const savedGroup = await modules(separateToolbox);
     await separateToolbox.webContents.executeJavaScript(`document.querySelector('[data-action="close"]').click()`);
     await waitFor(() => BrowserWindow.getAllWindows().length === 1, "independent group to close");

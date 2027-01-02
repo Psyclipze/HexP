@@ -1,5 +1,5 @@
 // Run with .\node_modules\.bin\electron.cmd e2e\button-tools.mjs.
-import { app, BrowserWindow, Menu, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -80,9 +80,6 @@ if (!process.env.E2E_FOLDER) {
       await mouse(window, "mouseUp", end);
     };
     const tools = async (window, id) => (await layout(window)).modules.find((module) => module.id === id).content.tools;
-    const menus = [];
-    const originalPopup = Menu.prototype.popup;
-    Menu.prototype.popup = function () { menus.push(this); };
     if (process.env.E2E_BUTTON_REOPEN) {
       await waitFor(() => BrowserWindow.getAllWindows().length === 2 &&
         BrowserWindow.getAllWindows().every((window) => window.isVisible()), "saved hosts");
@@ -102,6 +99,94 @@ if (!process.env.E2E_FOLDER) {
     }
     const original = await layout(main);
     await invoke(main, "toggleBuildMode");
+    const regionContains = (point) => {
+      const handle = main.getNativeWindowHandle().readBigUInt64LE().toString();
+      const scale = screen.getDisplayMatching(main.getBounds()).scaleFactor;
+      const x = Math.round(point.x * scale);
+      const y = Math.round(point.y * scale);
+      const script = "Add-Type -Name Region -Namespace MenuTest -MemberDefinition '" +
+        '[DllImport("gdi32.dll")] public static extern System.IntPtr CreateRectRgn(int l,int t,int r,int b); ' +
+        '[DllImport("user32.dll")] public static extern int GetWindowRgn(System.IntPtr h,System.IntPtr r); ' +
+        '[DllImport("gdi32.dll")] public static extern bool PtInRegion(System.IntPtr r,int x,int y); ' +
+        '[DllImport("gdi32.dll")] public static extern bool DeleteObject(System.IntPtr r); ' +
+        `'; $r=[MenuTest.Region]::CreateRectRgn(0,0,0,0); try { ` +
+        `if ([MenuTest.Region]::GetWindowRgn([IntPtr]${handle},$r) -lt 2) { throw 'No window region' }; ` +
+        `[MenuTest.Region]::PtInRegion($r,${x},${y}) } finally { [MenuTest.Region]::DeleteObject($r) | Out-Null }`;
+      const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" });
+      if (result.status !== 0) throw new Error(result.stderr || "Could not read the native window region");
+      return result.stdout.trim() === "True";
+    };
+    const topControl = await centre(main, '[data-module-id="main"][data-action="close"]');
+    const outsidePoint = { x: topControl.x + 26, y: topControl.y - 34.6410161514 + 5 };
+    const captureMenuPoint = async () => {
+      const image = await main.webContents.capturePage({
+        x: Math.round(outsidePoint.x) - 2, y: Math.round(outsidePoint.y) - 2, width: 4, height: 4,
+      });
+      return image.toBitmap();
+    };
+    assert.equal(regionContains(outsidePoint), false, "test point was already inside the base grid");
+    const beforeMenu = await captureMenuPoint();
+    await drag(main, topControl, topControl);
+    await waitFor(() => main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu-ring-tile").length === 6'), "edge context ring");
+    const ringPaths = await main.webContents.executeJavaScript(
+      '[...document.querySelectorAll(".grid-context-menu-ring-tile")].map((path) => path.getAttribute("d"))');
+    assert.ok(ringPaths.every((path) => path && !path.includes("NaN")), "ring contained invalid SVG paths");
+    assert.equal(regionContains(outsidePoint), true, "edge menu was clipped by the native window region");
+    await sleep(450);
+    assert.notDeepEqual(await captureMenuPoint(), beforeMenu, "edge menu did not paint outside the base grid");
+    const emptyRingPoint = await main.webContents.executeJavaScript(`(() => {
+      const box = document.querySelectorAll(".grid-context-menu-ring-tile")[2].getBBox();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    for (const type of ["mouseDown", "mouseUp"]) {
+      main.webContents.sendInputEvent({
+        type, x: Math.round(emptyRingPoint.x), y: Math.round(emptyRingPoint.y), button: "left", clickCount: 1,
+      });
+    }
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu").length'), 1,
+      "clicking an empty menu cell activated the underlying grid");
+    main.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    const exitAnimation = await main.webContents.executeJavaScript(`(() => {
+      const ring = document.querySelector(".grid-context-menu-ring.grid-context-menu-closing");
+      const animation = ring?.getAnimations()[0];
+      if (!animation) return null;
+      animation.pause();
+      animation.currentTime = 180;
+      const matrix = new DOMMatrix(getComputedStyle(ring).transform);
+      const result = { scale: Math.hypot(matrix.a, matrix.b),
+        angle: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI };
+      animation.play();
+      return result;
+    })()`);
+    assert.ok(exitAnimation && exitAnimation.scale > 0.1 && exitAnimation.scale < 1 && exitAnimation.angle < -1,
+      `ring did not shrink and rotate on dismissal: ${JSON.stringify(exitAnimation)}`);
+    await waitFor(() => main.webContents.executeJavaScript(
+      '!document.querySelector(".grid-context-menu")'), "edge menu dismissal");
+    assert.equal(regionContains(outsidePoint), false, "dismissing the menu did not restore the native region");
+    await drag(main, topControl, topControl);
+    const earlyExit = await main.webContents.executeJavaScript(`(() => {
+      const ring = document.querySelector(".grid-context-menu-ring");
+      const animation = ring.getAnimations()[0];
+      animation.pause();
+      animation.currentTime = 100;
+      const before = new DOMMatrix(getComputedStyle(ring).transform);
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const after = new DOMMatrix(getComputedStyle(ring).transform);
+      return Math.hypot(before.a - after.a, before.b - after.b);
+    })()`);
+    assert.ok(earlyExit < 0.02, `closing during entrance caused a visible jump: ${earlyExit}`);
+    await waitFor(() => main.webContents.executeJavaScript(
+      '!document.querySelector(".grid-context-menu")'), "interrupted entrance dismissal");
+    await drag(main, topControl, topControl);
+    await main.webContents.executeJavaScript("window.electronAPI.toggleBuildMode()");
+    await waitFor(() => main.webContents.executeJavaScript(
+      '!!document.querySelector(".grid-context-menu-ring.grid-context-menu-closing")'),
+    "menu exit after layout redraw");
+    await waitFor(() => main.webContents.executeJavaScript(
+      '!document.querySelector(".grid-context-menu")'), "redrawn menu dismissal");
+    await invoke(main, "toggleBuildMode");
     const owner = (await layout(main)).modules.find((module) => module.id === "main");
     const ownerCells = hexCells(owner.width, owner.height, owner.anchor, owner.offset);
     const target = ownerCells.find((cell) => {
@@ -118,16 +203,146 @@ if (!process.env.E2E_FOLDER) {
     "moving a tool moved or resized the formation");
     const movedCentre = await centre(main, minimizeSelector);
     assert.ok(Math.hypot(movedCentre.x - target.x, movedCentre.y - target.y) < 1);
-    assert.equal(menus.length, 0, "right-dragging opened a context menu");
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu").length'), 0,
+      "right-dragging opened a context menu");
     await drag(main, movedCentre, { x: movedCentre.x + 2, y: movedCentre.y });
-    assert.equal(menus.length, 1, "a simple right-click did not open exactly one menu");
-    assert.equal(menus[0].items[0].enabled, false, "a predefined tool could be removed");
-    menus[0].items[0].click(menus[0].items[0], main);
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu").length'), 1,
+      "a simple right-click did not open exactly one grid menu");
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu-ring-tile").length'), 6,
+      "the grid context menu was not a six-cell ring");
+    const entrance = await main.webContents.executeJavaScript(`(() => {
+      const ring = document.querySelector(".grid-context-menu-ring");
+      const button = document.querySelector(".grid-context-menu");
+      const animations = [ring, button].map((element) => element.getAnimations()[0]);
+      if (animations.some((animation) => !animation)) return null;
+      for (const animation of animations) { animation.pause(); animation.currentTime = 180; }
+      const matrices = [ring, button].map((element) => new DOMMatrix(getComputedStyle(element).transform));
+      const ringOrigin = getComputedStyle(ring).transformOrigin.split(" ").map(parseFloat);
+      const buttonOrigin = getComputedStyle(button).transformOrigin.split(" ").map(parseFloat);
+      const buttonLeft = parseFloat(button.style.left);
+      const buttonTop = parseFloat(button.style.top);
+      const result = {
+        scale: Math.hypot(matrices[0].a, matrices[0].b),
+        angle: Math.atan2(matrices[0].b, matrices[0].a) * 180 / Math.PI,
+        buttonScale: Math.hypot(matrices[1].a, matrices[1].b),
+        originError: Math.hypot(ringOrigin[0] - buttonLeft - buttonOrigin[0],
+          ringOrigin[1] - buttonTop - buttonOrigin[1]),
+      };
+      for (const animation of animations) animation.finish();
+      return result;
+    })()`);
+    assert.ok(entrance && entrance.scale > 0.1 && entrance.scale < 1 && entrance.angle < -1,
+      `ring did not rotate and grow from the center: ${JSON.stringify(entrance)}`);
+    assert.ok(Math.abs(entrance.scale - entrance.buttonScale) < 0.001 && entrance.originError < 0.01,
+      `Remove did not animate with the ring: ${JSON.stringify(entrance)}`);
+    await sleep(500);
+    await main.webContents.executeJavaScript(
+      'document.body.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }))');
+    await sleep(500);
+    const pathsBeforeHover = await main.webContents.executeJavaScript(`(() => ({
+      lower: [...document.querySelectorAll("#honeycomb-cells path")].map((path) => path.getAttribute("d")),
+      upper: [...document.querySelectorAll(".grid-context-menu-ring-tile")].map((path) => path.getAttribute("d")),
+    }))()`);
+    const hoverPoint = await main.webContents.executeJavaScript(`(() => {
+      const box = document.querySelectorAll(".grid-context-menu-ring-tile")[2].getBBox();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    main.webContents.sendInputEvent({
+      type: "mouseMove", x: Math.round(hoverPoint.x), y: Math.round(hoverPoint.y),
+    });
+    await sleep(500);
+    const pathsAfterHover = await main.webContents.executeJavaScript(`(() => ({
+      lower: [...document.querySelectorAll("#honeycomb-cells path")].map((path) => path.getAttribute("d")),
+      upper: [...document.querySelectorAll(".grid-context-menu-ring-tile")].map((path) => path.getAttribute("d")),
+      cutouts: [...document.querySelectorAll(".grid-context-menu-cutouts path")].map((path) => path.getAttribute("d")),
+    }))()`);
+    assert.deepEqual(pathsAfterHover.lower, pathsBeforeHover.lower, "hovering the ring moved the lower grid");
+    assert.notDeepEqual(pathsAfterHover.upper, pathsBeforeHover.upper, "hovering the ring did not move its tiles");
+    assert.deepEqual(pathsAfterHover.cutouts, pathsAfterHover.upper, "hover detached the shadow mask from the ring");
+    const removeHover = await main.webContents.executeJavaScript(`(() => {
+      const box = document.querySelector(".grid-context-menu").getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    main.webContents.sendInputEvent({
+      type: "mouseMove", x: Math.round(removeHover.x), y: Math.round(removeHover.y),
+    });
+    await sleep(500);
+    const pathsAtRemove = await main.webContents.executeJavaScript(`(() => ({
+      lower: [...document.querySelectorAll("#honeycomb-cells path")].map((path) => path.getAttribute("d")),
+      upper: [...document.querySelectorAll(".grid-context-menu-ring-tile")].map((path) => path.getAttribute("d")),
+    }))()`);
+    assert.deepEqual(pathsAtRemove.lower, pathsBeforeHover.lower, "hovering Remove moved the lower grid");
+    assert.notDeepEqual(pathsAtRemove.upper, pathsAfterHover.upper, "hovering Remove did not move the upper ring");
+    await main.webContents.executeJavaScript(
+      'document.body.dispatchEvent(new PointerEvent("pointerleave", { bubbles: true }))');
+    await sleep(500);
+    const ringCenters = await main.webContents.executeJavaScript(`(() =>
+      [...document.querySelectorAll(".grid-context-menu-ring-tile")].map((path) => {
+        const box = path.getBBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }))()`);
+    const captureRect = { x: Math.floor(movedCentre.x - 85), y: Math.floor(movedCentre.y - 85),
+      width: 170, height: 170 };
+    const withShadow = await main.webContents.capturePage(captureRect);
+    await main.webContents.executeJavaScript(
+      'document.querySelector(".grid-context-menu-shadows").style.visibility = "hidden"');
+    await sleep(100);
+    const withoutShadow = await main.webContents.capturePage(captureRect);
+    await main.webContents.executeJavaScript(
+      'document.querySelector(".grid-context-menu-shadows").style.visibility = ""');
+    const beforePixels = withoutShadow.toBitmap();
+    const afterPixels = withShadow.toBitmap();
+    const size = withShadow.getSize();
+    assert.deepEqual(size, withoutShadow.getSize());
+    let upperChanged = 0;
+    let lowerChanged = 0;
+    let outsideChanged = 0;
+    for (let y = 0; y < size.height; y++) {
+      for (let x = 0; x < size.width; x++) {
+        const offset = (y * size.width + x) * 4;
+        if (beforePixels.subarray(offset, offset + 4).equals(afterPixels.subarray(offset, offset + 4))) continue;
+        const point = { x: captureRect.x + (x + 0.5) * captureRect.width / size.width,
+          y: captureRect.y + (y + 0.5) * captureRect.height / size.height };
+        const insideUpper = ringCenters.some((cell) => {
+          const dx = Math.abs(point.x - cell.x);
+          const dy = Math.abs(point.y - cell.y);
+          return dx < 16 && dy < 40 / Math.sqrt(3) - dx / Math.sqrt(3) - 4;
+        });
+        const insideLower = ownerCells.some((cell) => {
+          const dx = Math.abs(point.x - cell.x);
+          const dy = Math.abs(point.y - cell.y);
+          return dx <= 22 && dy <= 40 / Math.sqrt(3) - dx / Math.sqrt(3) + 2;
+        });
+        if (insideUpper) upperChanged++;
+        else if (insideLower) lowerChanged++;
+        else outsideChanged++;
+      }
+    }
+    assert.equal(upperChanged, 0, `shadows darkened ${upperChanged} pixels inside upper-layer cells`);
+    assert.ok(lowerChanged > 20, `the lower grid had too few shadowed pixels: ${lowerChanged}`);
+    assert.equal(outsideChanged, 0, `shadows affected ${outsideChanged} pixels outside the lower grid`);
+    assert.equal(await main.webContents.executeJavaScript(`(() => {
+      const menu = document.querySelector(".grid-context-menu");
+      const ring = document.querySelector(".grid-context-menu-ring-tile");
+      return Boolean(menu && ring && menu.style.left && ring.getAttribute("d"));
+    })()`), true,
+      "the hovering ring and Remove control were not both visible");
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelector(".grid-context-menu").disabled'), true,
+      "a predefined tool could be removed");
+    await main.webContents.executeJavaScript('document.querySelector(".grid-context-menu").click()');
     assert.ok((await tools(main, "main")).some((tool) => tool.id === "control-minimize"));
     const fixedPalette = await centre(main, ".button-tool");
     await drag(main, fixedPalette, fixedPalette);
-    assert.equal(menus.length, 2, "a stationary Button palette click did not open a menu");
-    assert.equal(menus[1].items[0].enabled, false, "the predefined Button palette could be removed");
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu").length'), 1,
+      "a stationary Button palette click did not open or replace one grid menu");
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelector(".grid-context-menu").disabled'), true,
+      "the predefined Button palette could be removed");
     assert.equal((await tools(main, "main")).filter((tool) => tool.action === null).length, 0,
       "a stationary palette click created a tool");
     const toolboxOwner = (await layout(main)).modules.find((module) => module.id === "toolbox");
@@ -152,6 +367,19 @@ if (!process.env.E2E_FOLDER) {
     assert.equal(await main.webContents.executeJavaScript(
       'document.querySelector("[data-action=button]").title'), "Button (unassigned)");
     await invoke(main, "toggleMaximize");
+    const maximizedClose = await centre(main, '[data-module-id="main"][data-action="close"]');
+    await drag(main, maximizedClose, maximizedClose);
+    await waitFor(() => main.webContents.executeJavaScript(
+      'document.querySelectorAll(".grid-context-menu-ring-tile").length === 6'), "maximized context ring");
+    assert.equal(await main.webContents.executeJavaScript(`(() => {
+      const paths = [...document.querySelectorAll(".grid-context-menu-ring-tile")];
+      return paths.every((path) => {
+        const box = path.getBBox();
+        return box.x >= 0 && box.y >= 0 &&
+          box.x + box.width <= innerWidth && box.y + box.height <= innerHeight;
+      });
+    })()`), true, "the ring extended beyond the work area when maximized");
+    main.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await invoke(main, "toggleMaximize");
     assert.deepEqual((await tools(main, "main")).find((tool) => tool.id === "control-minimize").position,
       { q: 9, r: 4 });
@@ -193,27 +421,68 @@ if (!process.env.E2E_FOLDER) {
     const buttonSelector = '[data-module-id="main"][data-action="button"]';
     const genericId = await main.webContents.executeJavaScript(
       `document.querySelector(${JSON.stringify(buttonSelector)}).dataset.toolId`);
-    await drag(main, await centre(main, buttonSelector), ownerCells[50]);
+    await drag(main, await centre(main, buttonSelector), ownerCells[0]);
     assert.deepEqual((await tools(main, "main")).find((tool) => tool.id === genericId).position,
-      toolCellPosition(owner, ownerCells[50]), "a custom button could not be moved");
+      toolCellPosition(owner, ownerCells[0]), "a custom button could not be moved");
     const genericSelector = `[data-tool-id="${genericId}"]`;
     const genericCentre = await centre(main, genericSelector);
     await drag(main, genericCentre, genericCentre);
-    const removalMenu = menus.at(-1);
-    assert.equal(removalMenu.items[0].label, "Remove tool");
-    assert.equal(removalMenu.items[0].enabled, true, "a custom tool could not be removed");
+    const removalMenu = await main.webContents.executeJavaScript(`(() => {
+      const menu = document.querySelector(".grid-context-menu");
+      return menu ? { label: menu.title, enabled: !menu.disabled, className: menu.className } : null;
+    })()`);
+    assert.equal(removalMenu?.label, "Remove tool");
+    assert.equal(removalMenu?.enabled, true, "a custom tool could not be removed");
+    await main.webContents.executeJavaScript(
+      'window.__staleGridMenu = document.querySelector(".grid-context-menu")');
     await invoke(main, "toggleBuildMode");
-    removalMenu.items[0].click(removalMenu.items[0], main);
+    await main.webContents.executeJavaScript('window.__staleGridMenu.click()');
     assert.ok((await tools(main, "main")).some((tool) => tool.id === genericId),
       "a stale menu removed a tool after build mode ended");
     await drag(main, genericCentre, genericCentre);
-    assert.equal(menus.at(-1).items[0].enabled, false, "removal was enabled outside build mode");
+    assert.equal(await main.webContents.executeJavaScript(
+      'document.querySelector(".grid-context-menu").disabled'), true,
+      "removal was enabled outside build mode");
     await invoke(main, "toggleBuildMode");
     await drag(main, genericCentre, genericCentre);
-    menus.at(-1).items[0].click(menus.at(-1).items[0], main);
-    await waitFor(async () => !(await tools(main, "main")).some((tool) => tool.id === genericId), "tool removal");
+    const removePoint = await centre(main, ".grid-context-menu");
+    assert.ok(removePoint.y < genericCentre.y, "Remove was not above the top-edge tool");
+    const shapeCalls = [];
+    const originalSetShape = main.setShape.bind(main);
+    main.setShape = (rectangles) => {
+      shapeCalls.push(rectangles);
+      return originalSetShape(rectangles);
+    };
+    for (const type of ["mouseDown", "mouseUp"]) {
+      main.webContents.sendInputEvent({
+        type, x: Math.round(removePoint.x), y: Math.round(removePoint.y), button: "left", clickCount: 1,
+      });
+    }
+    await waitFor(() => main.webContents.executeJavaScript(
+      '!!document.querySelector(".tool-removal-ghost")'), "tool removal flip");
     assert.equal(await main.webContents.executeJavaScript(
-      `document.querySelector(${JSON.stringify(genericSelector)}) === null`), true, "the removed tool remained visible");
+      '!!document.querySelector(".grid-context-menu-ring.grid-context-menu-closing")'), true,
+      "removing a tool did not animate the menu out");
+    const flip = await main.webContents.executeJavaScript(`(() => {
+      const ghost = document.querySelector(".tool-removal-ghost");
+      const animation = ghost.getAnimations()[0];
+      animation.pause();
+      animation.currentTime = 90;
+      const matrix = new DOMMatrix(getComputedStyle(ghost).transform);
+      animation.play();
+      return matrix.a;
+    })()`);
+    assert.ok(flip > 0 && flip < 1, `removed tool did not flip away: ${flip}`);
+    await waitFor(async () => !(await tools(main, "main")).some((tool) => tool.id === genericId), "tool removal");
+    await waitFor(() => main.webContents.executeJavaScript(
+      `document.querySelector(${JSON.stringify(genericSelector)}) === null`), "removed tool redraw");
+    assert.ok(shapeCalls.length && shapeCalls.every((rectangles) => rectangles.some((rect) =>
+      removePoint.x >= rect.x && removePoint.x < rect.x + rect.width &&
+      removePoint.y >= rect.y && removePoint.y < rect.y + rect.height)),
+    "the menu was clipped by a native shape update while animating out");
+    await waitFor(() => main.webContents.executeJavaScript(
+      '!document.querySelector(".tool-removal-ghost, .grid-context-menu")'), "removal animation to finish");
+    main.setShape = originalSetShape;
     assert.equal((await tools(main, "main")).filter((tool) => tool.action === null).length, 1);
     for (const type of ["mouseDown", "mouseUp"]) {
       main.webContents.sendInputEvent({
@@ -227,7 +496,6 @@ if (!process.env.E2E_FOLDER) {
     await invoke(main, "toggleBuildMode");
     const rejected = await invoke(main, "moveButtonTool", "main", "control-minimize", { q: 1, r: 2 });
     assert.equal(rejected.ok, false, "tool editing was allowed outside build mode");
-    Menu.prototype.popup = originalPopup;
     console.log("ok tool drags, context menus, protected controls, removal, and restart persistence");
     await invoke(main, "closeWindow");
     app.exit(0);

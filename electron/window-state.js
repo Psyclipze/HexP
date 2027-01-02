@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { validButtonTools } from "../ui/module-tools.js";
+import { validTextTools } from "../ui/text-tools.js";
 
 // How much of a restored window has to be on a screen, so it can still be grabbed.
 const MIN_VISIBLE = 64;
@@ -36,6 +37,10 @@ export function loadWindowState(file, name, minWidth, minHeight) {
       console.error("Could not load window state: invalid saved tools");
       return null;
     }
+    if (content.textTools !== undefined && !validTextTools(content.textTools)) {
+      console.error("Could not load window state: invalid saved text tools");
+      return null;
+    }
   }
   return {
     area: { x, y, width, height },
@@ -70,7 +75,9 @@ export function loadGroupState(file) {
       }
       if (member.layout && (!validMemberLayout(member.layout) ||
           (member.layout.content?.tools !== undefined &&
-            !validButtonTools(member.layout.content.tools, { id: member.id, content: member.layout.content })))) {
+            !validButtonTools(member.layout.content.tools, { id: member.id, content: member.layout.content })) ||
+          (member.layout.content?.textTools !== undefined &&
+            !validTextTools(member.layout.content.textTools)))) {
         console.error("Could not load window groups: invalid saved layout");
         members.length = 0;
         break;

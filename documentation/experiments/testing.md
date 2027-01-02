@@ -71,6 +71,23 @@ first timed out clicking a maximized
 placeholder anchor's Split; a repeat passed, including a new DOM hit assertion
 at that control. The intermittent timeout's cause is not established.
 
+### Text tools
+
+```
+node --test
+.\node_modules\.bin\electron.cmd e2e\text-tool-state.mjs
+```
+
+The latest run passed 78 unit tests and the focused text-tool Electron suite.
+The latter creates tools in both modules, types into the inputs, tests full-width
+previews, resizing, menus, grouping, rejection, detached-toolbox placement,
+split/rejoin, restart and migration of legacy sample text, including a blocked
+migration retried after enlargement. It also checks input line masking and
+hover attenuation with neighboring tools. The focused button and placeholder
+regressions also passed after the text-tool changes. Input is simulated.
+On 2027-01-02 the user accepted the focus styling and line masking and reported
+satisfaction with the revised hover; broader text-tool review remains open.
+
 ### Placeholder regression coverage
 
 The placeholder snap regression uses isolated user data and simulated cursor positions with real Electron
@@ -103,8 +120,9 @@ either module reach the host" check twice; its other checks passed. A temporary
 diagnostic found that every sampled cell centre returned the test backdrop from
 `WindowFromPoint`, although the host's native region contained a sampled
 centre. The host reported focused but not always-on-top after the test requested
-topmost stacking. The stacking cause remains unconfirmed and reopen was not
-run after the failure.
+topmost stacking. The stacking cause remains unconfirmed. The full native regression was rerun
+after adding text tools and again failed this hit-test check; its restart stage
+did not run. The separate text-tool regression did verify restart.
 The normal-stacking pixel check reproduced screen-wide coloring before removal
 and passed afterward. This is not exhaustive physical-input verification.
 Intermittent `UnknownVizError`/`VizSentEmptyBitmap` preview warnings and Chromium

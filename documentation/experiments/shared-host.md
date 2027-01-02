@@ -149,9 +149,9 @@ together, so how much each contributed was not measured.
   permissions exist in the model but are neither rendered nor saved yet.
 - Button tools occupy existing module cells without creating a native host.
   Right-dragging stays inside the owner in build mode; a simple right-click
-  opens a removal menu. Only custom tools can be removed. The Button toolbox
-  cell can create an unassigned tool in any open module. Larger footprints,
-  cross-module spans and grid-integrated menus remain future work; see
+  opens a grid-integrated removal menu. Only custom tools can be removed. The
+  Button toolbox cell can create an unassigned tool in any open module. Larger
+  footprints and cross-module spans remain future work; see
   [owned tools](./controls.md#owned-button-tools).
 
 No change to native window bounds is needed during a move or resize: the host

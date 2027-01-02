@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HEX_RADIUS, hexCells, hexMesh } from "../ui/honeycomb.js";
+import { createTextTool } from "../ui/text-tools.js";
 
 class Element {
   constructor() {
@@ -25,6 +26,7 @@ class Element {
   replaceChildren(fragment) { this.children = fragment.children; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   setPointerCapture() {}
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
   preventDefault() {}
   stopPropagation() {}
   querySelector(selector) {
@@ -55,7 +57,7 @@ test("a shared window draws its modules as one surface with their own buttons", 
   const module = (id, x, width) =>
     ({
       id, width, height: 240, anchor: { x: 0, y: 0 }, offset: { x, y: 30 }, maximized: false,
-      content: { text: id === "toolbox" ? "remembered" : "" },
+      content: {},
     });
   // Even rows meet at x = 260; the odd rows of the toolbox start half a cell earlier to fill the join.
   const main = module("main", 20, 240);
@@ -80,6 +82,7 @@ test("a shared window draws its modules as one surface with their own buttons", 
   globalThis.requestAnimationFrame = (callback) => frames.push(callback);
   globalThis.cancelAnimationFrame = () => {};
   globalThis.window = {
+    addEventListener() {},
     electronAPI: {
       onLayout: (callback) => { onLayout = callback; },
       onButtonToolPreview() {},
@@ -95,6 +98,10 @@ test("a shared window draws its modules as one surface with their own buttons", 
       splitModule: (id) => split.push(id),
       joinModule() {},
       updateModuleContent: (id, content) => updates.push({ id, content }),
+      editTextTool: (id, tool, text) => {
+        updates.push({ id, tool, text });
+        return Promise.resolve({ ok: true });
+      },
       startPlaceholderDrag: () => toolDrags.push("start"),
       movePlaceholderDrag: () => toolDrags.push("move"),
       endPlaceholderDrag: () => toolDrags.push("end"),
@@ -127,13 +134,25 @@ test("a shared window draws its modules as one surface with their own buttons", 
     assert.deepEqual(split, ["toolbox"]);
     const toolboxContent = added.find((element) =>
       element.className === "module-content" && element.children.some((child) =>
-        child.getAttribute?.("aria-label") === "toolbox text"));
-    const toolboxInput = toolboxContent.children.find((child) =>
-      child.getAttribute?.("aria-label") === "toolbox text");
-    assert.equal(toolboxInput.value, "remembered");
-    toolboxInput.value = "preserved";
-    toolboxInput.listeners.input();
-    assert.deepEqual(updates, [{ id: "toolbox", content: { text: "preserved" } }]);
+        child.className === "placeholder-tool"));
+    assert.ok(!toolboxContent.children.some((child) => child.tagName === "input"));
+    const withInput = (module) => ({
+      ...module, content: { textTools: [
+        createTextTool("input", `${module.id}-input`, { q: 0, r: 2 }),
+      ] },
+    });
+    onLayout({ modules: [withInput(main), withInput(toolbox)], buildMode: true });
+    for (const id of ["main", "toolbox"]) {
+      const element = added.find((item) => item.getAttribute("data-tool-id") === `${id}-input`);
+      assert.ok(element && !element.hidden, `${id} input was not rendered`);
+      const input = element.querySelector(".text-tool-body");
+      input.value = `${id} draft`;
+      input.listeners.input();
+    }
+    assert.deepEqual(updates, [
+      { id: "main", tool: "main-input", text: "main draft" },
+      { id: "toolbox", tool: "toolbox-input", text: "toolbox draft" },
+    ]);
     const placeholderTool = toolboxContent.children.find((child) => child.className === "placeholder-tool");
     assert.equal(placeholderTool.title, "Placeholder");
     assert.equal(placeholderTool.getAttribute("aria-label"), "Add placeholder");
@@ -338,6 +357,7 @@ test("window buttons and hover tilt work during layout changes", async () => {
   };
   globalThis.cancelAnimationFrame = (id) => frames.delete(id);
   globalThis.window = {
+    addEventListener() {},
     electronAPI: {
       onLayout: (callback) => { onLayout = callback; },
       onButtonToolPreview() {},

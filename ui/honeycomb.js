@@ -105,9 +105,9 @@ export function hexMesh(cells) {
   return { tiles, corners: [...corners.values()] };
 }
 
-export function hexHoverDepth(corner, point) {
+export function hexHoverDepth(corner, point, minimumTiles = 3) {
   // The outside corners must stay aligned with the window shape and blur.
-  if (corner.tiles.length < 3) return 0;
+  if (corner.tiles.length < minimumTiles) return 0;
   const dx = corner.x - point.x;
   const dy = corner.y - point.y;
   if (Math.abs(dx) >= HOVER_RADIUS || Math.abs(dy) >= HOVER_RADIUS) return 0;

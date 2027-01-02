@@ -35,6 +35,14 @@ test("hover presses shared corners locally while keeping the outside silhouette 
   assert.equal(hexHoverDepth(boundary, boundary), 0);
 });
 
+test("a ring can press corners shared by two tiles while keeping its outer corners fixed", () => {
+  const { corners } = hexMesh([{ x: 100, y: 100 }, { x: 140, y: 100 }]);
+  const shared = corners.find((corner) => corner.tiles.length === 2);
+  const outside = corners.find((corner) => corner.tiles.length === 1);
+  assert.equal(hexHoverDepth(shared, shared, 2), HOVER_DEPTH);
+  assert.equal(hexHoverDepth(outside, outside, 2), 0);
+});
+
 test("a maximized honeycomb covers the rectangle, with a whole cell in the top-right corner", () => {
   for (const [width, height] of [[1920, 1040], [3440, 1392], [215, 160]]) {
     const cells = hexCells(width, height, cornerAnchor(width), undefined, true);

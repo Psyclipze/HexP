@@ -1,4 +1,5 @@
 import { HEX_RADIUS, HEX_WIDTH, screenToGrid } from "./honeycomb.js";
+import { textToolsFit } from "./text-tools.js";
 
 export function defaultButtonTools(module) {
   const actions = module.content?.placeholder === true || module.id.startsWith("placeholder-")
@@ -92,9 +93,45 @@ export function buttonToolSlots(module, tools, cells, whole = cells) {
   return tools.flatMap((tool) => slots.has(tool.id) ? [{ tool, cell: slots.get(tool.id) }] : []);
 }
 
+export function textToolSlots(module, cells, occupiedCells = []) {
+  const positions = cells.map((cell) => toolCellPosition(module, cell));
+  const occupied = occupiedCells.map((cell) => toolCellPosition(module, cell));
+  const tools = module.content?.textTools ?? [];
+  const slots = [];
+  const handled = new Set();
+  for (const tool of tools) {
+    if (handled.has(tool.id)) continue;
+    const unit = tool.groupId === undefined ? [tool] : tools.filter((item) => item.groupId === tool.groupId);
+    for (const member of unit) handled.add(member.id);
+    if (!textToolsFit(unit, positions, occupied)) continue;
+    for (const member of unit) {
+      const memberCells = [];
+      for (let offset = 0; offset < member.width; offset++) {
+        const position = { q: member.position.q + offset, r: member.position.r };
+        const index = positions.findIndex((item) => item.q === position.q && item.r === position.r);
+        memberCells.push(cells[index]);
+        occupied.push(position);
+      }
+      slots.push({ tool: member, cells: memberCells });
+    }
+  }
+  return slots;
+}
+
+export function reservedTextToolCells(module, cells, excludedIds = []) {
+  const tools = (module.content?.textTools ?? []).filter((tool) => !excludedIds.includes(tool.id));
+  return cells.filter((cell) => {
+    const position = toolCellPosition(module, cell);
+    return tools.some((tool) => position.r === tool.position.r && position.q >= tool.position.q &&
+      position.q - tool.position.q < tool.width);
+  });
+}
+
 export function paletteToolCells(module, slots, cells) {
   if (module.id !== "toolbox") return [];
-  const free = cells.filter((cell) => !slots.some((slot) => slot.cell === cell));
+  const reserved = new Set(reservedTextToolCells(module, cells));
+  const free = cells.filter((cell) => !reserved.has(cell) && !slots.some((slot) =>
+    Math.hypot(slot.cell.x - cell.x, slot.cell.y - cell.y) < 0.01));
   return [...free.filter((cell) => cell.y === cells[0]?.y),
-    ...free.filter((cell) => cell.y !== cells[0]?.y)].slice(0, 2);
+    ...free.filter((cell) => cell.y !== cells[0]?.y)].slice(0, 5);
 }
