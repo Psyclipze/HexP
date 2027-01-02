@@ -33,6 +33,29 @@ test("each window gets back its own position, size and grid", (t) => {
   assert.equal(loadWindowState(file, "main", 200, 150), null);
 });
 
+test("module content persists without changing old state files", (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "hexp-content-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const file = path.join(folder, "window-state.json");
+  const layout = {
+    area: { x: 10, y: 20, width: 400, height: 350 },
+    anchor: { x: 3, y: 4 },
+    maximized: false,
+  };
+
+  saveWindowState(file, "toolbox", { ...layout, content: { text: "draft value" } });
+  assert.deepEqual(loadWindowState(file, "toolbox", 200, 150), {
+    ...layout,
+    content: { text: "draft value" },
+  });
+
+  t.mock.method(console, "error", () => {});
+  writeFileSync(file, JSON.stringify({
+    toolbox: { ...layout.area, anchor: layout.anchor, maximized: false, content: "not an object" },
+  }));
+  assert.equal(loadWindowState(file, "toolbox", 200, 150), null);
+});
+
 test("a window saved on a screen that is gone is centred, keeping its size", () => {
   const primary = { x: 0, y: 0, width: 1920, height: 1040 };
   const second = { x: 1920, y: 0, width: 1920, height: 1040 };

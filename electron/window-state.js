@@ -24,7 +24,20 @@ export function loadWindowState(file, name, minWidth, minHeight) {
     console.error("Could not load window state: invalid saved state");
     return null;
   }
-  return { area: { x, y, width, height }, anchor: { x: anchor.x, y: anchor.y }, maximized: state.maximized === true };
+  let content;
+  if (state.content !== undefined) {
+    if (!state.content || typeof state.content !== "object" || Array.isArray(state.content)) {
+      console.error("Could not load window state: invalid saved content");
+      return null;
+    }
+    content = state.content;
+  }
+  return {
+    area: { x, y, width, height },
+    anchor: { x: anchor.x, y: anchor.y },
+    maximized: state.maximized === true,
+    ...(content !== undefined ? { content } : {}),
+  };
 }
 
 export function loadGroupState(file) {
@@ -89,7 +102,17 @@ export function getSavedGroupForMember(groups, memberId) {
   return groups.find((group) => group.members.some((member) => member.id === memberId)) ?? null;
 }
 
-export function saveGroupState(file, groups) {
+export function loadOpenHostState(file) {
+  const state = readAll(file).__openHosts;
+  if (state === undefined) return [];
+  if (!Array.isArray(state) || state.some((id) => typeof id !== "string" || !id.trim())) {
+    console.error("Could not load open hosts: invalid saved state");
+    return [];
+  }
+  return [...new Set(state)];
+}
+
+export function saveGroupState(file, groups, openHosts) {
   try {
     const states = readAll(file);
     states.__groups = groups.map((group) => ({
@@ -100,6 +123,7 @@ export function saveGroupState(file, groups) {
         ...(member.layout ? { layout: member.layout } : {}),
       })),
     }));
+    if (openHosts !== undefined) states.__openHosts = openHosts;
     writeFileSync(file, JSON.stringify(states));
   } catch (error) {
     console.error("Could not save window groups:", error);
@@ -107,9 +131,17 @@ export function saveGroupState(file, groups) {
 }
 
 // While maximized, the area and anchor are the ones to go back to.
-export function saveWindowState(file, name, { area, anchor, maximized = false }) {
+export function saveWindowState(file, name, { area, anchor, maximized = false, content }) {
   try {
-    writeFileSync(file, JSON.stringify({ ...readAll(file), [name]: { ...area, anchor, maximized } }));
+    writeFileSync(file, JSON.stringify({
+      ...readAll(file),
+      [name]: {
+        ...area,
+        anchor,
+        maximized,
+        ...(content !== undefined ? { content } : {}),
+      },
+    }));
   } catch (error) {
     console.error("Could not save window state:", error);
   }

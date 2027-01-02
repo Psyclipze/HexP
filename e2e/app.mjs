@@ -3,6 +3,7 @@
 // A test backdrop covers a 1600x1000 DIP region at the display's top-right for several minutes.
 // Leave the mouse alone. Only that region is captured. Set E2E_SHOTS to keep screenshots.
 // E2E_FRAMES_ONLY=1 runs only the redraw and frame checks, which takes about a minute.
+// E2E_PALETTE_VISUAL_ONLY=1 runs only the live preview appearance and reopen checks.
 // It does not move the real mouse: input is sent to the page and the cursor position is simulated.
 import { app, BrowserWindow, desktopCapturer, screen } from "electron";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -145,11 +146,11 @@ async function reopen() {
     }
     const [host] = BrowserWindow.getAllWindows();
     const bounds = host.getBounds();
-    const { modules } = await host.webContents.executeJavaScript("window.electronAPI.getLayout()");
+    const { modules, buildMode } = await host.webContents.executeJavaScript("window.electronAPI.getLayout()");
     const opened = modules.map(({ id, width, height, offset }) =>
       ({ id, x: offset.x + bounds.x, y: offset.y + bounds.y, width, height }));
     const expected = saved.__groups[0]?.members.map(({ id, layout }) => ({ id, ...layout.area }));
-    const ok = JSON.stringify(opened) === JSON.stringify(expected);
+    const ok = JSON.stringify(opened) === JSON.stringify(expected) && buildMode === false;
     console.log("reopening");
     console.log(`  ${ok ? "ok  " : "FAIL"} a new start shows the saved formation${
       ok ? "" : `: ${JSON.stringify(opened)} expected ${JSON.stringify(expected)}`}`);
@@ -182,6 +183,7 @@ async function backdrop() {
       }
       if (command && command.id !== last) {
         last = command.id;
+        if (typeof command.topmost === "boolean") window.setAlwaysOnTop(command.topmost);
         if (command.pattern) {
           await window.webContents.executeJavaScript(`show(${JSON.stringify(command.pattern)}, ${command.x}, ${command.y})`);
         }
@@ -293,6 +295,7 @@ async function drive() {
       await page(`window.electronAPI.${code}`);
       await sleep(wait);
     };
+    await call("toggleBuildMode()", 450);
 
     // The modules in screen coordinates, with their cells.
     const modules = async (target = host) => {
@@ -393,6 +396,84 @@ async function drive() {
       }
     };
 
+    if (!process.env.E2E_FRAMES_ONLY) {
+      console.log("palette appearance");
+      await tell({ pattern: "checker", topmost: false });
+      host.setAlwaysOnTop(false);
+      host.show();
+      host.focus();
+      await sleep(300);
+      const before = await grab();
+      const existing = await areas();
+      const tool = await page(`(() => {
+        const button = document.querySelector(".placeholder-tool");
+        button.addEventListener("pointerdown", (event) => {
+          window.palettePointerId = event.pointerId;
+        }, { once: true });
+        const rect = button.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })()`);
+      const bounds = host.getBounds();
+      cursor = { x: Math.round(bounds.x + tool.x), y: Math.round(bounds.y + tool.y) };
+      await mouse("mouseDown", cursor, {}, 700);
+      await waitUntil(() => BrowserWindow.getAllWindows().some((window) =>
+        window !== host && window.isVisible()), 10000);
+      const preview = BrowserWindow.getAllWindows().find((window) => window !== host);
+      if (!preview) throw new Error("The palette preview did not appear");
+      await sleep(300);
+      const checkPreview = async (name) => {
+        const captured = await page(
+          `document.querySelector(".placeholder-tool").hasPointerCapture(window.palettePointerId)`);
+        check("the preview does not take focus and the toolbox retains pointer capture",
+          !preview.isFocused() && captured, `preview focused ${preview.isFocused()}, captured ${captured}`);
+        const [module] = Object.values(await modules(preview));
+        const handle = preview.getNativeWindowHandle().readBigUInt64LE().toString();
+        const region = JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command",
+          "Add-Type -Name R -Namespace N -MemberDefinition '" +
+          "[StructLayout(LayoutKind.Sequential)] public struct B { public int Left, Top, Right, Bottom; } " +
+          '[DllImport("gdi32.dll")] public static extern System.IntPtr CreateRectRgn(int l,int t,int r,int b); ' +
+          '[DllImport("user32.dll")] public static extern int GetWindowRgn(System.IntPtr h,System.IntPtr r); ' +
+          '[DllImport("gdi32.dll")] public static extern int GetRgnBox(System.IntPtr r,out B b); ' +
+          '[DllImport("gdi32.dll")] public static extern bool DeleteObject(System.IntPtr r); ' +
+          `'; $r=[N.R]::CreateRectRgn(0,0,0,0); try { ` +
+          `if ([N.R]::GetWindowRgn([IntPtr]${handle},$r) -lt 2) { throw 'No preview region' }; ` +
+          `$b=New-Object N.R+B; [N.R]::GetRgnBox($r,[ref]$b) | Out-Null; ` +
+          `@{width=$b.Right-$b.Left;height=$b.Bottom-$b.Top} | ConvertTo-Json -Compress ` +
+          `} finally { [N.R]::DeleteObject($r) | Out-Null }`], { encoding: "utf8" }).trim());
+        check("the palette host's native region stays around its cells",
+          region.width <= module.width + 2 && region.height <= module.height + 2,
+          JSON.stringify(region));
+        const picture = await grab();
+        const outside = [];
+        for (let y = workArea.y + 40; y < workArea.y + workArea.height - 40; y += 80) {
+          for (let x = workArea.x + 40; x < workArea.x + workArea.width - 40; x += 80) {
+            if ([...existing, module.area].some((area) => x >= area.x - 30 &&
+              x <= area.x + area.width + 30 && y >= area.y - 30 && y <= area.y + area.height + 30)) continue;
+            outside.push(Math.abs(picture.green(x, y) - before.green(x, y)));
+          }
+        }
+        const change = Math.max(0, ...outside);
+        check(name, outside.length > 50 && change <= 3, `outside change ${change}, ${outside.length} samples`);
+        const visible = module.cells.filter((cell) =>
+          Math.abs(picture.green(cell.x, cell.y) - before.green(cell.x, cell.y)) > 6).length;
+        check("the dragged module itself is visible", visible > 5, `${visible} changed cell centres`);
+      };
+      await checkPreview("creating a palette module leaves the rest of the screen unchanged");
+      cursor = { x: workArea.x + workArea.width - 180, y: workArea.y + workArea.height - 180 };
+      await mouse("mouseMove", cursor, { modifiers: ["leftButtonDown"] }, 700);
+      await checkPreview("moving a palette module leaves the rest of the screen unchanged");
+      await call("cancelPlaceholderDrag()", 300);
+      await mouse("mouseUp", cursor, {}, 100);
+      cursor = { ...rest };
+      await tell({ topmost: true });
+      host.setAlwaysOnTop(true);
+      host.moveTop();
+      if (process.env.E2E_PALETTE_VISUAL_ONLY) {
+        await finish();
+        return;
+      }
+    }
+
     // E2E_FRAMES_ONLY=1 skips straight to the frame checks.
     interactions: {
     if (process.env.E2E_FRAMES_ONLY) {
@@ -405,8 +486,8 @@ async function drive() {
     check("one native window holds both modules",
       BrowserWindow.getAllWindows().length === 1 && Object.keys(await modules()).join() === "main,toolbox");
     await joined("the modules touch on one grid without overlap");
-    const buttonCount = () => page("[...document.querySelectorAll('.window-button')].filter((b) => !b.hidden).length");
-    check("each module has its own buttons", await buttonCount() === 8);
+    const buttonCount = () => page("document.querySelectorAll('.window-button[data-action]:not([hidden])').length");
+    check("the host has one set of controls and the toolbox has Split", await buttonCount() === 6);
 
     // Windows decides who gets a click from the window's shape.
     const handle = host.getNativeWindowHandle().readBigUInt64LE().toString();
@@ -480,12 +561,10 @@ async function drive() {
     await sleep(350);
     check("restoring the detached module returns its original layout",
       same((await modules(detachedHost)).toolbox.area, detachedArea));
-    await detachedHost?.webContents.executeJavaScript(
-      `document.querySelector('.window-button[title="Join"]').click()`,
-    );
+    await detachedHost?.webContents.executeJavaScript(`window.electronAPI.joinModule("toolbox")`);
     const firstJoinReady = await waitUntil(() =>
       BrowserWindow.getAllWindows().length === 1, 5000);
-    check("Join returns the same toolbox to the main host",
+    check("programmatic join returns the same toolbox to the main host",
       firstJoinReady && Object.keys(await modules()).join() === "main,toolbox" &&
       await page(`document.querySelector('input[aria-label="toolbox text"]').value`) === "xyz");
 
@@ -621,18 +700,22 @@ async function drive() {
       await mouse("mouseUp", point, {}, 250);
       if (started) throw new Error(`Clicking ${title} on ${module} started a drag`);
     };
-    await click("toolbox", "Close");
-    check("the toolbox's close button closes only its module", BrowserWindow.getAllWindows().length === 1 &&
-      Object.keys(await modules()).join() === "main" && await buttonCount() === 4);
+    await click("toolbox", "Split");
+    await waitUntil(() => BrowserWindow.getAllWindows().some((window) => window !== host && window.isVisible()), 10000);
+    const separateToolbox = BrowserWindow.getAllWindows().find((window) => window !== host);
+    await separateToolbox.webContents.executeJavaScript(`document.querySelector('[data-action="close"]').click()`);
+    await waitUntil(() => BrowserWindow.getAllWindows().length === 1, 5000);
+    check("closing a separated toolbox closes only its window", BrowserWindow.getAllWindows().length === 1 &&
+      Object.keys(await modules()).join() === "main" && await buttonCount() === 5);
     await click("main", "Toolbox");
     const reopened = await waitUntil(() =>
       BrowserWindow.getAllWindows().some((window) => window !== host && window.isVisible()), 10000);
     check("main's toolbox button opens it in its own window", reopened);
     const own = BrowserWindow.getAllWindows().find((window) => window !== host);
-    await own.webContents.executeJavaScript(`document.querySelector('.window-button[title="Join"]').click()`);
+    await own.webContents.executeJavaScript(`window.electronAPI.joinModule("toolbox")`);
     await waitUntil(() => BrowserWindow.getAllWindows().length === 1, 5000);
-    await joined("and Join attaches it");
-    for (const module of ["main", "toolbox"]) {
+    await joined("and programmatic join attaches it");
+    for (const module of ["main"]) {
       const old = await areas();
       await click(module, "Maximize");
       const afterMaximize = await modules();
@@ -688,9 +771,9 @@ async function drive() {
       now.main.maximized && !now.toolbox && Math.hypot(moved.x - dockedAt.x, moved.y - dockedAt.y) > 50,
       JSON.stringify({ dockedAt, moved }));
     await call("toggleMaximize()", 900);
-    await apart.webContents.executeJavaScript(`document.querySelector('.window-button[title="Join"]').click()`);
+    await apart.webContents.executeJavaScript(`window.electronAPI.joinModule("toolbox")`);
     await waitUntil(() => BrowserWindow.getAllWindows().length === 1, 5000);
-    await joined("and Join brings it back");
+    await joined("and programmatic join brings it back");
 
     console.log("other applications");
     await tell({ cover: true });

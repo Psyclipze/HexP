@@ -10,9 +10,11 @@ import {
 export const LEAD = "main";
 
 const wholeCells = ({ area, anchor }) => hexCells(area.width, area.height, anchor, area);
+const leadModule = (modules) => modules.find((module) => module.id === LEAD) ?? modules[0];
 
 // What the page needs to draw the modules, relative to the host window's top left corner.
 export function pageModules(modules, bounds, maximized) {
+  const lead = leadModule(modules);
   return modules.map(({ id, area, anchor, content, detached }) => ({
     id,
     width: area.width,
@@ -21,7 +23,7 @@ export function pageModules(modules, bounds, maximized) {
     content,
     detached,
     offset: { x: area.x - bounds.x, y: area.y - bounds.y },
-    maximized: maximized && (id === LEAD || modules.length === 1),
+    maximized: maximized && id === lead?.id,
   }));
 }
 
@@ -50,7 +52,7 @@ export function moveFormation(modules, dx, dy) {
 
 // Resizing any exposed edge resizes the lead module; the others go along with the edge they lie beyond.
 export function resizeFormation(modules, edges, dx, dy, minimum, workArea) {
-  const lead = modules.find((module) => module.id === LEAD);
+  const lead = leadModule(modules);
   const before = wholeCells(lead);
   const others = modules.filter((module) => module !== lead);
   const rules = resizeRules(before, others.map(wholeCells), workArea);
@@ -65,7 +67,7 @@ export function resizeFormation(modules, edges, dx, dy, minimum, workArea) {
 
 // The lead module takes over the work area and the others dock at its edge, on its grid.
 export function maximizeFormation(modules, workArea) {
-  const lead = modules.find((module) => module.id === LEAD);
+  const lead = leadModule(modules);
   const anchor = cornerAnchor(workArea.width);
   const [origin] = hexCells(workArea.width, workArea.height, anchor, workArea);
   const leadCells = wholeCells(lead);
@@ -84,7 +86,7 @@ export function restoreForDrag(restore, current, draggedId, cursor) {
     current.find((module) => module.id === LEAD) ?? current[0];
   const saved = restore.find((module) => module.id === dragged.id);
   let { x, y } = dragged.area;
-  if (dragged.id === LEAD || restore.length === 1) {
+  if (dragged.id === leadModule(restore)?.id) {
     x = Math.round(cursor.x - (cursor.x - x) / dragged.area.width * saved.area.width);
     y = Math.round(cursor.y - (cursor.y - y) / dragged.area.height * saved.area.height);
   }

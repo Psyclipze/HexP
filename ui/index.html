@@ -116,6 +116,10 @@
     </symbol>
 
     <!-- Additional tools in the current circuit style. -->
+    <symbol id="build-5" viewBox="0 0 24 24">
+      <path class="circuit" d="M12 2a10 10 0 0 1 10 10M12 22A10 10 0 0 1 2 12M8 5a8 8 0 0 0-3 3M16 19a8 8 0 0 0 3-3M8 16l7-7M13 5a4 4 0 0 0 6 6l-3-1-2-2z"/>
+      <path class="core" d="M10.5.5h3v3h-3zM20.5 10.5h3v3h-3zM10.5 20.5h3v3h-3zM.5 10.5h3v3h-3zM5 16l3-3 3 3-3 3z"/>
+    </symbol>
     <symbol id="options-5" viewBox="0 0 24 24">
       <path class="circuit" d="M10 2h4l.4 2 1.6.7 1.7-1.1 2.8 2.8-1.1 1.7.7 1.6 2 .4v4l-2 .4-.7 1.6 1.1 1.7-2.8 2.8-1.7-1.1-1.6.7-.4 2h-4l-.4-2-1.6-.7-1.7 1.1-2.8-2.8 1.1-1.7-.7-1.6-2-.4v-4l2-.4.7-1.6-1.1-1.7 2.8-2.8 1.7 1.1 1.6-.7z"/>
       <path class="circuit" d="M12 8.5l3 1.75v3.5L12 15.5l-3-1.75v-3.5z"/>
@@ -149,6 +153,9 @@
   <!-- The icons are chosen by ICON_STYLE in renderer.js, which gives each module copies of these buttons. -->
   <button id="toolbox-button" class="window-button" type="button" aria-label="Toolbox" title="Toolbox" hidden>
     <svg class="window-icon" aria-hidden="true"><use href="#toolbox-5"></use></svg>
+  </button>
+  <button id="build-button" class="window-button" type="button" aria-label="Start build mode" title="Start build mode" hidden>
+    <svg class="window-icon" aria-hidden="true"><use href="#build-5"></use></svg>
   </button>
   <button id="separator-button" class="window-button" type="button" aria-label="Separator" title="Separator" hidden>
     <svg class="window-icon" aria-hidden="true"><use href="#separator-5"></use></svg>

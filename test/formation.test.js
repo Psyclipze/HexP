@@ -86,6 +86,27 @@ test("a single detached module is marked maximized for its own restore control",
   assert.equal(module.maximized, true);
 });
 
+test("a formation without main can resize and maximize its first module", () => {
+  const modules = pair().map((module, index) => ({
+    ...module,
+    id: index === 0 ? "toolbox" : "placeholder-1",
+  }));
+  const resized = resizeFormation(modules, { right: true }, 80, 0, minimum, workArea);
+  assert.notDeepEqual(resized[0].area, modules[0].area);
+  assert.equal(join(resized).closest, HEX_WIDTH);
+
+  const maximized = maximizeFormation(modules, workArea);
+  const page = pageModules(maximized, workArea, true);
+  assert.equal(page[0].maximized, true);
+  assert.equal(page[1].maximized, false);
+  const key = ({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`;
+  const cells = formationCells(page).map(key).sort();
+  const full = hexCells(workArea.width, workArea.height, cornerAnchor(workArea.width), workArea, true).map(key).sort();
+  assert.deepEqual(cells, full);
+  const restored = restoreForDrag(modules, maximized, "toolbox", { x: 1200, y: 90 });
+  assert.equal(join(restored).closest, HEX_WIDTH);
+});
+
 test("dragging a maximized secondary module restores the formation around where it is docked", () => {
   const original = pair().map((module) => ({
     ...module,

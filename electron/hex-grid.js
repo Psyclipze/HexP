@@ -1,7 +1,8 @@
 import { HEX_RADIUS, HEX_WIDTH, ROW_HEIGHT } from "../ui/honeycomb.js";
 
-// How far a released window may jump to join another one.
+// How close a released window must be to a touching position to trigger a snap.
 export const SNAP_DISTANCE = 40;
+const SNAP_HOLE_PENALTY = HEX_WIDTH / 3;
 // The window buttons that have to stay uncovered at the right end of the main window's top row.
 const BUTTON_CELLS = 4;
 
@@ -192,17 +193,22 @@ export function roundGridPosition(position) {
 }
 
 // The movement that puts the moving cells on the target's grid, next to it without overlapping.
+// Prefer a nearby seam, but give each accidental hole a distance penalty.
+export function compareHexSnaps(a, b) {
+  return (a.distance + a.holes * SNAP_HOLE_PENALTY) - (b.distance + b.holes * SNAP_HOLE_PENALTY) ||
+    a.distance - b.distance;
+}
+
 // Both are lists of cell centres. It applies only if the windows can touch within the threshold.
-// Zigzag edges can touch and still leave holes, so a place up to a tile further with fewer holes wins;
-// otherwise the nearest one does. The offset is where the first moving cell ends up on the grid,
-// counted from the first target cell.
+// A slightly longer move can improve a zigzag seam, but cannot take the window a whole extra tile away.
+// The offset is where the first moving cell ends up on the grid, counted from the first target cell.
 export function findHexSnap(moving, target, threshold = SNAP_DISTANCE) {
   if (!moving.length || !target.length) return null;
   const origin = target[0];
   const occupied = new Set(target.map((cell) => positionKey(screenToGrid(cell, origin))));
   const shape = moving.map((cell) => screenToGrid(cell, moving[0]));
   const base = screenToGrid(moving[0], origin);
-  const radius = threshold + HEX_WIDTH;
+  const radius = threshold + HEX_WIDTH / 2;
   const reach = Math.ceil(radius / ROW_HEIGHT) + 1;
   const neighbours = ({ q, r }) => AXIAL_NEIGHBOURS.map((side) => ({ q: q + side.q, r: r + side.r }));
   let touching = false;
@@ -228,9 +234,8 @@ export function findHexSnap(moving, target, threshold = SNAP_DISTANCE) {
         const mine = around.filter((other) => own.has(other)).length;
         return mine && mine + around.filter((other) => occupied.has(other)).length >= 4;
       }).map(positionKey)).size;
-      if (!best || holes < best.holes || (holes === best.holes && distance < best.distance)) {
-        best = { dx, dy, offset: { q, r }, holes, distance };
-      }
+      const candidate = { dx, dy, offset: { q, r }, holes, distance };
+      if (!best || compareHexSnaps(candidate, best) < 0) best = candidate;
     }
   }
   return touching ? best : null;

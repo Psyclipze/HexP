@@ -55,6 +55,13 @@ composition blur of the native module. This was found while grouping windows:
 giving only the clip the neighbour's cells was not enough
 ([grouping.md](./grouping.md#shared-blur)).
 
+Live toolbox previews keep this native shape confined to their cells, with
+shape and blur updates synchronized on `honeycomb-drawn`. Do not enable native
+mouse passthrough on them: it caused grey screen fill under normal stacking,
+even with the correct shape. Remove the draw listener when closing starts
+so queued notifications cannot update an invalid native handle. See
+[preview clipping](./controls.md#keeping-the-preview-off-the-rest-of-the-screen).
+
 ## Things that look like bugs
 
 - A blur cannot be judged over a plain colour; use a pattern behind it.

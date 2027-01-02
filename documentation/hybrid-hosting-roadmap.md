@@ -1,8 +1,10 @@
 # Hybrid hosting roadmap
 
-Status: **the shared host is the app**. Attached modules (main area and toolbox)
-are one native window and the toolbox can move to its own window and back. The
-separate-window code is removed. Unchecked items below are still open.
+Status: **the shared host is the app; the basic builder and saved formations
+are implemented**. Main, toolbox and placeholder modules can share one native
+window or use independent hosts. Build mode controls assembly, and named
+windows reopen their saved attachments. The separate-window code is removed.
+Unchecked items below are still open; checked items have the scope stated.
 
 This roadmap replaces the separate-window grouping roadmap. Results measured
 with separate windows do not prove the same for the shared host. Existing
@@ -10,8 +12,55 @@ measurements and dead ends remain in
 [experiments/grouping.md](./experiments/grouping.md) and
 [tried-ideas.md](./tried-ideas.md).
 
+## Current evidence and roadmap fit
+
+The latest implementation passed 59 unit tests and both Electron suites,
+run sequentially after the live-preview grey-fill fix and closing-handle guard:
+[full window regression](../e2e/app.mjs) and
+[builder/group-reopen regression](../e2e/placeholder-snap.mjs). The user accepted
+the shared-host behavior, group controls and initial build-mode behavior.
+The retained build icon and latest saved-group changes have automated evidence,
+but have not yet received an explicit visual review.
+
+The additions fit the hybrid design; they do not replace it or settle the
+deferred module-dependency and multi-display decisions. Build mode intentionally
+restricts assembly to an explicit mode, not ordinary movement or resizing.
+Saving independent groups fulfills part of stage 4 earlier than the remaining
+stage 2 validation. Stages are work areas, not a requirement to finish every
+earlier checkbox before implementing a later feature.
+
+Important implementation gaps, rather than changes to the agreed direction:
+
+- The toolbox tool is one hexagon, but creates a 240 x 240 multi-cell placeholder
+  module. A true single-hexagon filler remains to be implemented.
+- Live palette drags now create and move the new host under the cursor, then
+  reuse host snapping on release. The legacy programmatic `placePlaceholder`
+  target path still uses main-oriented placement; the toolbox no longer uses it.
+  Arbitrary interior/overlap placement is not implemented.
+- The model supports holes, layers and optional overlap, but the renderer still
+  derives cells from module rectangles. Tile definitions and overlap permissions
+  are not saved by the host-state serializer. Intentional holes, coincident
+  modules and synchronized content reveals remain future work.
+- Current snapping rejects overlapping cells and penalizes seam gaps. This is
+  the baseline for today's module areas, not a permanent prohibition on the
+  future hole/overlap design.
+
 ## Decisions and open questions
 
+- The remaining decisions below are deferred until a broader implementation and
+  real-use basis exists. Revisit them after the hosting and lifecycle behavior
+  has been exercised further, rather than blocking the current prototype on
+  policy choices.
+- Intentional holes are valid formation structure, not automatically a defect;
+  placement rules should distinguish deliberate gaps from unintended overlap or
+  accidental gaps.
+- Module overlap remains a supported possibility for later module types. For
+  example, a navigation module may be placed over a content module. The model
+  should keep module identity and ownership separate instead of assuming every
+  occupied cell is exclusive.
+- Hexagons may later act as switches that reveal or replace another module's
+  content; the hosting model should not prevent coincident or overlapping
+  module surfaces or synchronized groups of cells.
 - [x] Choose hybrid hosting: a formation of attached modules uses one host;
   detached modules may use separate hosts.
 - [x] Defer the relationship between dependent modules, such as an address bar
@@ -19,10 +68,21 @@ measurements and dead ends remain in
   be decided after the hosting approach is proven.
 - [ ] Decide which module types can be detached or hosted independently, and
   how any module-specific constraints are expressed.
-- [ ] Decide how groups with more than two modules and multiple main windows
-  behave, including close and ownership rules.
-- [ ] Decide how module controls and taskbar entries are presented when
-  attached versus detached, without silently changing existing semantics.
+- [x] Use main as the anchor when present, otherwise the first module. A
+  secondary host closes its whole group; a secondary attached module can split.
+- [ ] Decide behavior for multiple main windows and any module-specific
+  ownership exceptions. Three-module attachment is tested, not a complete policy.
+- [x] Use one set of window controls per formation, on main or the formation's
+  anchor. Other attached modules have Split instead of their window controls;
+  main remains the anchor and does not split away.
+- [x] Implement and automatically verify build mode: main has a toggle between
+  Toolbox and Minimize;
+  Toolbox and Split flip into view only while building. Snapping and adding or
+  separating modules require build mode; normal movement and sizing remain
+  available. Build mode applies to all hosts and starts off on each app launch.
+  The build icon stays visible on both sides of the flip, with green tint while
+  active. The user accepted initial build mode; the retained icon needs review.
+- [ ] Decide how taskbar entries are presented when attached versus detached.
 - [ ] Decide how a formation spanning multiple displays and different scale
   factors is hosted.
 
@@ -44,8 +104,8 @@ measurements and dead ends remain in
   changing native bounds previously caused flicker.
 - [x] Verify that other applications continue painting while the host is
   dragged and maximized.
-- [ ] Record measurements, failures and limitations in the relevant
-  experiments; review the visible result before proceeding.
+- [x] Record baseline measurements, failures and limitations in the relevant
+  experiments; obtain the user's acceptance of the shared-host prototype.
 
 The recorded checks and current limits are in
 [shared-host experiments](./experiments/shared-host.md).
@@ -62,8 +122,9 @@ separate-window app. Still images alone do not prove the absence of flicker.
   independently of native window handles and rendering.
 - [x] Define tile ownership, module contents, grid coordinates, screen
   coordinates, origins and rounding. Preserve alignment at fractional pixels.
-- [ ] Keep the model usable for individual tiles and tile groups later without
-  requiring tile movement in this stage.
+- [x] Keep the model usable for individual tiles and tile groups later without
+  requiring tile movement in this stage. Support overlap, holes and ordered
+  tile groups in the host-independent model.
 - [ ] Define valid placements and collision rules, including multiple
   candidates and formations with more than two modules.
 - [x] Unit-test membership, identity, ownership, coordinate conversions,
@@ -71,65 +132,113 @@ separate-window app. Still images alone do not prove the absence of flicker.
 
 ## 2. Attach and detach
 
-- [ ] Snap eligible modules or formations on any side and at any grid position,
-  without unintended overlaps or holes. Preserve the current 40px, on-release
-  behavior unless a change is agreed.
-- [ ] Transfer an attached module to the shared host; separating it creates
-  an independent host and moves it away. Prevent immediate accidental rejoin;
-  the current baseline uses 96px and a 2s guard.
-- [ ] Preserve module identity and contents, without silent loss or
-  duplication. Test live state, focus and input during host transitions;
-  document any unavoidable limitations before adopting the design.
-- [ ] Check all four approach directions, threshold boundaries, competing
-  candidates, deliberate separation and rejoin, and dragging from either
-  module.
+- [x] Add a one-hexagon placeholder tool to the toolbox palette; create a
+  placeholder module or independent window. Creation is currently multi-cell.
+- [ ] Make the created placeholder a single hexagon.
+- [x] Create the new module under the cursor at palette press, move its real
+  host while the toolbox retains capture, and snap or keep it independent on
+  release. Verify attached/standalone toolbox sources, quick release, pointer
+  cancellation, capture loss and exiting build mode.
+- [x] Confine the live palette preview's native region to its cells, synchronized
+  with drawing. Verify native region size, visible preview cells and unchanged
+  surrounding screen pixels at creation and after movement. Use normal window
+  stacking and held-button palette input; avoid native mouse passthrough, which
+  caused grey screen fill despite the correct shape.
+- [x] Stop native blur updates when a preview starts closing; test late draw
+  notifications after cancellation and explicit closure without a handle crash.
+- [ ] Extend live palette snapping tests to more populated destination
+  formations and real physical-mouse input.
+- [x] Snap current placeholder, toolbox and main hosts in build mode; support
+  moving a two-module formation onto main to form a three-module group.
+- [ ] Enable every module, element, window and formation to snap to others on
+  any side and at any grid position. Distinguish accidental gaps/collisions from
+  intentional holes and permitted overlap when those are implemented.
+  Preserve the 40px on-release trigger in build mode and avoid large jumps.
+  Individual tiles and tile groups remain future work.
+- [x] Transfer current modules to the shared host; Split creates an independent
+  host and moves the secondary module away, with a 96px baseline and 2s rejoin
+  guard. Hide Split on standalone/anchor modules and guard stale requests.
+- [x] Preserve module identity and placeholder/text contents through tested
+  split/rejoin transitions without duplicate modules.
+- [ ] Preserve and test focus and richer live content during host transitions;
+  current text-value preservation is not proof for embedded browser content.
+- [x] Unit-test all-side geometry, threshold boundaries, competing candidates
+  and bounded travel; test deliberate split/rejoin and dragging from either
+  main/toolbox module in Electron.
+- [ ] Exercise all approach directions, threshold boundaries and competing
+  hosts end-to-end with real input, beyond the current simulated-cursor cases.
 - [ ] Compare frame sequences through attach and detach for blinks, holes,
   stale blur and lost input.
 
 **Gate:** A real main/toolbox pair can repeatedly attach and detach with the
 agreed appearance and behavior, not just pass model tests.
 
-**Verified so far:** The toolbox splits to a separate host,
-retains its input value, and rejoins it through the Join control or by dragging
-the toolbox or main next to the other. All-direction snapping, transition-frame
-sequences and focus transfer remain open.
+**Verified so far:** In build mode, toolbox splits and rejoins through a drag or
+the programmatic Join API, retaining its text value. Placeholders join main and
+a standalone toolbox, and the toolbox/placeholder formation joins main.
+Build requests and snapping are blocked when build mode is off. Candidate
+travel is capped at 60px; the 40px trigger is unchanged. Exhaustive real-input
+directions, attach/detach frame sequences and focus transfer remain open.
 
 ## 3. Formation actions and lifecycle
 
-- [ ] Move a formation from either module and raise it together.
+- [x] Move the main/toolbox formation from either module using one host,
+  including pointer capture across the join.
+- [ ] Verify activation, raising and focus ordering among independent hosts.
 - [x] Resize through exposed edges and corners; internal joins must not become
   resize edges. Keep the toolbox's size and identity when resizing the main
   area, as in the current behavior, unless the behavior is changed explicitly.
-- [ ] Maximize the formation: the toolbox retains its size and docks on its
+- [x] Maximize the main/toolbox formation: the toolbox retains its size and docks on its
   side at the screen edge while the main area fills the rest, without overlap.
-  Keep controls accessible and restore the earlier formation. Review the
-  visible result; geometry-only tests missed the current reported problem.
-- [ ] Support dragging after maximize and keeping the formation reachable near
-  screen edges.
-- [ ] Minimize and restore an attached formation together, including from the
-  taskbar. Detached hosts remain independent.
-- [x] Closing a secondary module closes only it. At least one main window must
-  remain: closing the last main window closes all windows and ends the app.
+  Keep controls accessible and restore the earlier formation. Shared-host
+  Electron checks pass; the old separate-window overlap was not carried over.
+- [x] Restore by dragging either module after maximize; test independent
+  toolbox/placeholder formation maximize and restore.
+- [ ] Extend edge-reachability and maximize checks to varied multi-module
+  formations and display layouts.
+- [x] Minimize and programmatically restore an attached formation together;
+  detached hosts remain independent.
+- [ ] Verify actual taskbar minimize/restore and Alt+Tab behavior.
+- [x] Closing a secondary host closes its whole formation. Split a secondary
+  module first to close it separately. Closing the last main window closes all
+  windows and ends the app.
 - [ ] Test outer edges and corners, minimum sizes, controls, maximize/restore
   cycles, closing each member, focus and taskbar behavior, with real input as
   well as automated checks.
 
 ## 4. Save and reopen
 
-- [ ] Persist module identity, membership, content state, layouts, grid
-  alignment and the information needed to restore a maximized formation.
-- [ ] Save after joining, separating, closing, moving and resizing, not just
-  at shutdown.
-- [x] Closing a secondary module updates saved membership; closing the last
-  main window preserves its saved formation for the next start.
-- [ ] Reopen saved formations without duplicate modules; opening a member of a
-  saved group should reopen the group. The app only starts through the
-  main window, so reopening through other members has not been verified.
+- [x] Persist current module IDs, membership, text/placeholder contents,
+  rectangular layouts, anchors and maximized/restore state for all host groups.
+- [ ] Persist tile definitions, holes, layers and overlap permissions before
+  rendering and reopening customizable tile-based formations.
+- [x] Save after joining, separating, closing, moving and resizing, not just
+  at shutdown; retain closed secondary groups across subsequent saves.
+- [x] Splitting or explicitly removing a secondary module updates membership;
+  closing a secondary host preserves its group for reopening;
+  closing the last main window preserves its saved formation for the next start.
+- [x] Reopen saved formations without duplicate modules through the current
+  main and Toolbox entry points. The shared saved-host loader restores a whole
+  group when any member is requested; future named-module links can reuse it.
+  Verify Toolbox close/reopen, repeated requests and reopening after restart.
+- [x] On main close or normal application quit, remember all still-open hosts.
+  Restore main, independent groups and standalone modules on the next launch,
+  including maximized/restore layouts. Keep previously closed groups saved
+  without opening them automatically. Verify in a three-process Electron run.
 - [x] Preserve compatibility with existing standalone and group state files.
   Validate saved data with explicit errors and handle missing displays.
-- [ ] Test old ungrouped state, joined and detached state, closing a member,
-  maximized state, repeated open requests, interrupted runs and a missing
-  display. Use isolated temporary user data.
+- [x] Test old ungrouped/group state, joined/detached state, membership updates,
+  maximized layouts, repeated open requests and missing-display recentering.
+  Test Toolbox close/reopen and a second-process restart with isolated user data.
+- [x] Restore an independent maximized toolbox formation after restarting
+  Electron, then restore its previous layout.
+- [ ] Test truly interrupted writes/runs.
+
+All formations are saved, including closed secondary groups. Main close or
+normal application quit also saves which hosts are open: these reopen at startup.
+Previously closed groups wait for a named-module request such as Toolbox.
+Standalone placeholders reopen if left open at shutdown, but still have no
+dedicated button to reopen them after they are closed individually.
 
 ## Replacing the separate-window app
 
@@ -157,22 +266,37 @@ sequences and focus transfer remain open.
 
 ## 6. End-to-end validation
 
-- [ ] Run focused model tests and `node --test`; exercise real Electron/Windows
+- [x] Run focused model tests and `node --test`; exercise real Electron/Windows
   shapes and native blur, not just geometry or an offscreen renderer.
 - [ ] Test taskbar thumbnails and real taskbar restore behavior for attached
   and detached hosts.
-- [ ] Capture frame sequences over an app-owned patterned backdrop for moving,
-  snapping, separating, resizing and maximizing. Limit capture to the test area.
+- [x] Capture baseline frame sequences over an app-owned backdrop for moving,
+  resizing and maximizing/restoring; limit capture to the test area.
+- [ ] Capture frame sequences through snapping and separating.
 - [ ] Measure normal and maximized formation performance against the existing
   standalone baseline, including several modules. Do not assume one host is
   automatically faster.
 - [ ] Test multiple displays, non-100% scaling, missing displays and a packaged
   `.exe` on another computer where available; record anything not tested.
-- [ ] Confirm standalone windows, controls, hover, transparency, saved state
-  and other applications' painting still work.
+- [x] Confirm current standalone windows, controls, hover, transparency, saved
+  state and other applications' painting in the full Electron regression.
 - [ ] Obtain a visual review of the complete behavior and record failures and
   non-obvious fixes in [tried-ideas.md](./tried-ideas.md) and
   [experiments/](./experiments/).
 
 Only mark the hybrid design complete after its behavior and regressions are
 verified together. Baseline tests for separate windows are not proof for it.
+
+## Next implementation and remaining gates
+
+The next builder work is a true single-hexagon placeholder. Live cursor-following
+palette placement is now implemented using the existing host snap path.
+Single-cell creation closes the remaining basic filler-tool gap rather than
+adding more placement policy. Explain the proposed implementation briefly and obtain
+the user's approval before starting another roadmap implementation.
+
+After that, finish stage 2's real-input and attach/detach-frame validation,
+focus handling and the remaining lifecycle checks. Hole/overlap rendering,
+tile-state persistence and synchronized content flips remain later work;
+control-button flips do not implement content reveal. Browser, taskbar,
+performance, multi-display and packaging gates are still open.

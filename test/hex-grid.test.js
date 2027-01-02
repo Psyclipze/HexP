@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AXIAL_NEIGHBOURS,
+  compareHexSnaps,
   dockOffset,
   findHexSnap,
   followResize,
@@ -62,6 +63,39 @@ test("side by side windows interlock without holes", () => {
       for (let i = 1; i < row.length; i++) {
         assert.ok(Math.abs(row[i] - row[i - 1] - HEX_WIDTH) < 0.001, `hole or overlap when dropped at ${x}`);
       }
+    }
+  }
+});
+
+test("snapping near a corner stays close to the release point on every side", () => {
+  const target = hexCells(320, 240);
+  for (const width of [240, 280]) {
+    for (const [side, x, y] of [
+      ["right", 310, -110], ["left", -width + 10, -110],
+      ["bottom", -110, 230], ["top", -110, -230],
+    ]) {
+      const moving = hexCells(width, 240, undefined, { x, y });
+      const snap = findHexSnap(moving, target);
+      assert.ok(snap, `${side} did not snap`);
+      assert.ok(snap.distance < 25, `${side} jumped ${snap.distance}px`);
+      const moved = moving.map((cell) => ({ x: cell.x + snap.dx, y: cell.y + snap.dy }));
+      const distances = moved.flatMap((cell) => target.map((other) => Math.hypot(cell.x - other.x, cell.y - other.y)));
+      assert.ok(Math.abs(Math.min(...distances) - HEX_WIDTH) < 0.001, `${side} overlaps or does not touch`);
+    }
+  }
+});
+
+test("competing snap candidates balance distance and seam holes", () => {
+  assert.ok(compareHexSnaps({ distance: 12, holes: 1 }, { distance: 56, holes: 0 }) < 0);
+  assert.ok(compareHexSnaps({ distance: 36, holes: 0 }, { distance: 10, holes: 3 }) < 0);
+});
+
+test("snap movement stays within the threshold plus half a tile", () => {
+  const target = hexCells(320, 240);
+  for (let y = -160; y <= 240; y += 10) {
+    for (const x of [300, 310, 320, 330, 340, 350]) {
+      const snap = findHexSnap(hexCells(240, 240, undefined, { x, y }), target);
+      if (snap) assert.ok(snap.distance <= SNAP_DISTANCE + HEX_WIDTH / 2 + 1e-9);
     }
   }
 });

@@ -1,6 +1,7 @@
 :root {
   /* Tint drawn over the blur; raise the alpha for a more solid window. */
   --window-tint: rgba(20, 20, 28, 0.1);
+  --build-tint: rgba(57, 255, 182, 0.16);
 }
 
 html,
@@ -66,6 +67,52 @@ body {
   pointer-events: none;
 }
 
+@keyframes control-tile-flip {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0); }
+}
+
+@keyframes control-icon-out {
+  0% { transform: scaleX(1); opacity: 1; }
+  49% { opacity: 1; }
+  50%, 100% { transform: scaleX(0); opacity: 0; }
+}
+
+@keyframes build-tile-flip {
+  0% { transform: scaleX(1); fill: var(--build-from); }
+  49% { fill: var(--build-from); }
+  50% { transform: scaleX(0); }
+  51% { fill: var(--build-to); }
+  100% { transform: scaleX(1); fill: var(--build-to); }
+}
+
+@keyframes control-icon-in {
+  0%, 50% { transform: scaleX(0); opacity: 0; }
+  51% { opacity: 1; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+.control-flip-tile,
+.control-flip-in use,
+.control-flip-ghost use {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-duration: 360ms;
+  animation-timing-function: ease-in-out;
+}
+
+.control-flip-tile { animation-name: control-tile-flip; }
+.build-flip-tile { animation-name: build-tile-flip; }
+.control-flip-in use { animation-name: control-icon-in; }
+.control-flip-ghost { pointer-events: none; }
+.control-flip-ghost use { animation-name: control-icon-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .control-flip-tile,
+  .control-flip-in use,
+  .control-flip-ghost use { animation-duration: 1ms; }
+}
+
 /* Colours of the window icons. */
 .core { fill: #fff; }
 .ghost-cyan { fill: #00f0ff; }
@@ -98,6 +145,33 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.35);
   background: rgba(0, 0, 0, 0.35);
   color: #fff;
+}
+
+.tool-palette {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.placeholder-tool {
+  width: 40px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: grab;
+}
+
+.placeholder-tool.dragging {
+  background: rgba(57, 255, 182, 0.25);
+  cursor: grabbing;
+}
+
+.placeholder-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .window-icon:has(use[href$="-1"]) { filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.5)); }

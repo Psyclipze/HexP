@@ -8,12 +8,18 @@ const hoverFill = document.getElementById("honeycomb-highlight");
 // Which icons from index.html the window buttons use: 1, 4, 5 or 6.
 const ICON_STYLE = 5;
 // The hidden buttons of the page. Each module of the window gets copies of the ones it needs.
-const [toolboxButton, separatorButton, minimizeButton, maximizeButton, closeButton] =
-  ["toolbox", "separator", "minimize", "maximize", "close"].map((name) => document.getElementById(`${name}-button`));
+const [toolboxButton, buildButton, separatorButton, minimizeButton, maximizeButton, closeButton] =
+  ["toolbox", "build", "separator", "minimize", "maximize", "close"].map((name) => document.getElementById(`${name}-button`));
 // Each module's buttons, in the order they sit at the right end of its top row.
 const moduleButtons = new Map();
 const allButtons = () => [...moduleButtons.values()].flat();
 const moduleContents = new Map();
+const moduleRoles = new Map();
+const seenControlTransitions = new Map();
+const activeControlTransitions = new Map();
+const controlGhosts = new Map();
+let buildMode = false;
+const CONTROL_FLIP_MS = 360;
 // How far in from the outline an edge can be grabbed. The sides are zigzags, so they need more than top and bottom.
 const SIDE_GRAB = HEX_WIDTH / 2 + 8;
 const END_GRAB = 20;
@@ -50,26 +56,32 @@ function onPress(button, action) {
   });
 }
 
-function copyButtons(id, detached) {
-  const moduleAction = detached
-    ? ["joinModule", "Join"]
-    : ["splitModule", "Split"];
-  return [
-    ...(id === "main" ? [[toolboxButton, () => window.electronAPI.openToolbox()]] : []),
-    ...(id !== "main" ? [[separatorButton, () => window.electronAPI[moduleAction[0]](id), moduleAction[1]]] : []),
-    [minimizeButton, () => window.electronAPI.minimizeWindow()],
-    [maximizeButton, () => window.electronAPI.toggleMaximize()],
-    [closeButton, () => window.electronAPI.closeModule(id)],
-  ].map(([template, action, title]) => {
+function copyButtons(id, primary) {
+  const controls = primary
+    ? [
+      ...(id === "main" ? [
+        [toolboxButton, () => window.electronAPI.openToolbox(), "Toolbox", "toolbox"],
+        [buildButton, () => window.electronAPI.toggleBuildMode(),
+          buildMode ? "Stop build mode" : "Start build mode", "build"],
+      ] : []),
+      [minimizeButton, () => window.electronAPI.minimizeWindow(), "Minimize", "minimize"],
+      [maximizeButton, () => window.electronAPI.toggleMaximize(), "Maximize", "maximize"],
+      [closeButton, () => window.electronAPI.closeWindow(), "Close", "close"],
+    ]
+    : [[separatorButton, () => window.electronAPI.splitModule(id), "Split", "split"]];
+  return controls.map(([template, action, title, kind]) => {
     const button = template.cloneNode(true);
     button.removeAttribute("id");
     button.setAttribute("data-module-id", id);
-    button.hidden = false;
-    if (title) {
-      button.title = title;
-      button.setAttribute("title", title);
-      button.setAttribute("aria-label", title);
+    button.setAttribute("data-action", kind);
+    button.hidden = !buildMode && (kind === "toolbox" || kind === "split");
+    if (kind === "build") {
+      button.setAttribute("aria-pressed", String(buildMode));
+      setIcon(button, "build");
     }
+    button.title = title;
+    button.setAttribute("title", title);
+    button.setAttribute("aria-label", title);
     onPress(button, action);
     document.body.append(button);
     return button;
@@ -80,6 +92,55 @@ function copyButtons(id, detached) {
 function createContent(id, state) {
   const content = document.createElement("section");
   content.className = "module-content";
+  if (id === "toolbox") {
+    const palette = document.createElement("div");
+    palette.className = "tool-palette";
+    const label = document.createElement("span");
+    label.textContent = "Placeholder";
+    const tool = document.createElement("button");
+    tool.type = "button";
+    tool.className = "placeholder-tool";
+    tool.title = "Drag to add a placeholder";
+    tool.setAttribute("aria-label", "Drag Placeholder tool");
+    let draggingTool = false;
+    tool.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !buildMode) return;
+      event.preventDefault();
+      event.stopPropagation();
+      draggingTool = true;
+      tool.setPointerCapture(event.pointerId);
+      tool.classList.toggle("dragging", true);
+      window.electronAPI.startPlaceholderDrag();
+    });
+    tool.addEventListener("pointermove", (event) => {
+      if (!draggingTool) return;
+      event.stopPropagation();
+      window.electronAPI.movePlaceholderDrag();
+    });
+    tool.addEventListener("pointerup", (event) => {
+      if (!draggingTool) return;
+      draggingTool = false;
+      tool.classList.toggle("dragging", false);
+      event.stopPropagation();
+      window.electronAPI.endPlaceholderDrag();
+    });
+    const cancelToolDrag = (event) => {
+      event.stopPropagation();
+      if (!draggingTool) return;
+      draggingTool = false;
+      tool.classList.toggle("dragging", false);
+      window.electronAPI.cancelPlaceholderDrag();
+    };
+    tool.addEventListener("pointercancel", cancelToolDrag);
+    tool.addEventListener("lostpointercapture", cancelToolDrag);
+    palette.append(label, tool);
+    content.append(palette);
+  }
+  if (id.startsWith("placeholder-")) {
+    content.title = "Placeholder";
+    document.body.append(content);
+    return content;
+  }
   const title = document.createElement("h1");
   title.textContent = `${id} module`;
   const input = document.createElement("input");
@@ -94,20 +155,42 @@ function createContent(id, state) {
   return content;
 }
 
-function showModules(modules) {
+function showModules(modules, nextBuildMode) {
+  const modeChanged = nextBuildMode !== buildMode;
+  buildMode = nextBuildMode;
+  const transitions = new Map();
+  const primaryId = (modules.find((module) => module.id === "main") ?? modules[0])?.id;
   for (const [id, buttons] of moduleButtons) {
     if (modules.some((module) => module.id === id)) continue;
     for (const element of [...buttons, moduleContents.get(id)]) element.remove();
     moduleButtons.delete(id);
     moduleContents.delete(id);
+    moduleRoles.delete(id);
+    seenControlTransitions.delete(id);
+    activeControlTransitions.delete(id);
+    for (const ghost of controlGhosts.get(id) ?? []) ghost.remove();
+    controlGhosts.delete(id);
   }
-  for (const { id, width, offset, content, detached } of modules) {
+  for (const { id, width, offset, content, controlTransition } of modules) {
+    const primary = id === primaryId;
+    const previousRole = moduleRoles.get(id);
     if (!moduleButtons.has(id)) {
-      moduleButtons.set(id, copyButtons(id, detached));
+      moduleButtons.set(id, copyButtons(id, primary));
       moduleContents.set(id, createContent(id, content));
-    } else if (id === "toolbox") {
-      moduleButtons.get(id)[0].title = detached ? "Join" : "Split";
-      moduleButtons.get(id)[0].setAttribute("aria-label", detached ? "Join" : "Split");
+    } else if (previousRole !== primary || (modeChanged && (id === "main" || !primary))) {
+      for (const button of moduleButtons.get(id)) button.remove();
+      moduleButtons.set(id, copyButtons(id, primary));
+      if (previousRole !== primary) transitions.set(id, primary ? "detach" : "attach");
+      else if (id === "main" || !primary) transitions.set(id, buildMode ? "build-on" : "build-off");
+    }
+    moduleRoles.set(id, primary);
+    if (id === "toolbox") moduleContents.get(id).querySelector(".placeholder-tool").disabled = !buildMode;
+    if (controlTransition && seenControlTransitions.get(id) !== controlTransition.id) {
+      seenControlTransitions.set(id, controlTransition.id);
+      if ((controlTransition.type === "attach" && !primary) ||
+          (controlTransition.type === "detach" && primary)) {
+        transitions.set(id, controlTransition.type);
+      }
     }
     Object.assign(moduleContents.get(id).style, {
       left: `${offset.x + HEX_WIDTH}px`,
@@ -115,6 +198,19 @@ function showModules(modules) {
       width: `${Math.max(0, Math.min(width - 2 * HEX_WIDTH, 240))}px`,
     });
   }
+  const now = performance.now();
+  for (const [id, type] of transitions) {
+    for (const ghost of controlGhosts.get(id) ?? []) ghost.remove();
+    controlGhosts.set(id, []);
+    activeControlTransitions.set(id, { type, startedAt: now });
+  }
+  const active = new Map();
+  for (const [id, transition] of activeControlTransitions) {
+    const elapsed = now - transition.startedAt;
+    if (elapsed >= CONTROL_FLIP_MS) activeControlTransitions.delete(id);
+    else active.set(id, { ...transition, elapsed, fresh: transitions.has(id) });
+  }
+  return active;
 }
 
 function cornerKey(corner, origin) {
@@ -130,9 +226,10 @@ function renderTile(tile) {
   tile.fill.setAttribute("d", path);
   tile.outline.setAttribute("d", path);
   const depth = tile.corners.reduce((sum, corner) => sum + corner.depth, 0) / tile.corners.length;
+  const tint = tile.buildActive ? "var(--build-tint)" : "var(--window-tint)";
   tile.fill.style.fill = depth
-    ? `color-mix(in srgb, var(--window-tint), rgba(0, 0, 0, 0.74) ${depth / HOVER_DEPTH * 25}%)`
-    : "";
+    ? `color-mix(in srgb, ${tint}, rgba(0, 0, 0, 0.74) ${depth / HOVER_DEPTH * 25}%)`
+    : tile.buildActive ? tint : "";
   if (tile === highlightedTile) hoverFill.setAttribute("d", path);
   for (const { button, tile: buttonTile } of buttonCells) {
     if (tile === buttonTile) button.querySelector(".window-icon").style.transform = `translateY(${depth}px)`;
@@ -180,12 +277,14 @@ function setIcon(button, name) {
   button.querySelector("use").setAttribute("href", `#${name}-${ICON_STYLE}`);
 }
 
-function drawHoneycomb({ modules }) {
-  showModules(modules);
+function drawHoneycomb({ modules, buildMode: nextBuildMode = false }) {
+  const transitions = showModules(modules, nextBuildMode);
+  if (!modules.length) return;
   const maximized = modules.some((module) => module.maximized);
   formationMaximized = maximized && modules.length > 1;
   for (const buttons of moduleButtons.values()) {
-    const button = buttons.at(-2);
+    const button = buttons.find((item) => item.getAttribute("data-action") === "maximize");
+    if (!button) continue;
     setIcon(button, maximized ? "restore" : "max");
     button.title = maximized ? "Restore" : "Maximize";
     button.setAttribute("aria-label", button.title);
@@ -251,8 +350,13 @@ function drawHoneycomb({ modules }) {
     const buttons = moduleButtons.get(module.id);
     // Cells come row by row from the top, left to right.
     const topRow = whole.filter(({ y }) => y === whole[0].y).slice(-buttons.length);
-    buttonCells.push(...topRow.map((cell, position) => {
-      const button = buttons[buttons.length - topRow.length + position];
+    const overflow = buttons.length - topRow.length;
+    const slots = [
+      ...whole.filter(({ y }) => y !== whole[0].y).slice(0, overflow)
+        .map((cell, position) => ({ cell, button: buttons[position] })),
+      ...topRow.map((cell, position) => ({ cell, button: buttons[overflow + position] })),
+    ];
+    buttonCells.push(...slots.map(({ cell, button }) => {
       Object.assign(button.style, {
         left: `${cell.x - w}px`,
         top: `${cell.y - r}px`,
@@ -262,8 +366,64 @@ function drawHoneycomb({ modules }) {
       const outerSides = SIDES.filter((side) => !cells.some((other) =>
         Math.hypot(other.x - cell.x - side.x * HEX_WIDTH, other.y - cell.y - side.y * HEX_WIDTH) < 1));
       const tile = mesh.tiles.find(({ cell: candidate }) => candidate.x === cell.x && candidate.y === cell.y);
-      return { button, cell, outerSides, tile, leftmost: button === buttons[0], close: button === buttons.at(-1) };
+      if (tile && button.getAttribute("data-action") === "build") tile.buildActive = buildMode;
+      return {
+        button, cell, outerSides, tile,
+        leftmost: cell === topRow[0] || button === buttons[0],
+        rightmost: button === buttons.at(-1),
+        close: button.getAttribute("data-action") === "close",
+      };
     }));
+    const transition = transitions.get(module.id);
+    if (transition) {
+      const modeTransition = transition.type.startsWith("build-");
+      const lastCells = modeTransition && module.id === "main"
+        ? slots.map(({ cell }) => cell)
+        : whole.filter(({ y }) => y === whole[0].y).slice(-3);
+      for (const [position, cell] of lastCells.entries()) {
+        if (modeTransition && (module.id === "main" ? position > 1 : position !== 2)) continue;
+        const tile = mesh.tiles.find(({ cell: candidate }) => candidate.x === cell.x && candidate.y === cell.y);
+        for (const path of [tile?.fill, tile?.outline]) {
+          if (!path) continue;
+          path.classList.add("control-flip-tile");
+          path.style.animationDelay = `-${transition.elapsed}ms`;
+        }
+        if (modeTransition && module.id === "main" && position === 1 && tile) {
+          tile.fill.classList.add("build-flip-tile");
+          tile.fill.style.setProperty("--build-from", buildMode ? "var(--window-tint)" : "var(--build-tint)");
+          tile.fill.style.setProperty("--build-to", buildMode ? "var(--build-tint)" : "var(--window-tint)");
+        }
+        if (!transition.fresh) continue;
+        const button = buttonCells.find((entry) => entry.cell === cell)?.button;
+        if (button && !button.hidden) button.classList.add("control-flip-in");
+        let template = null;
+        if (modeTransition) {
+          if (module.id === "main") {
+            if (position === 1) template = buildButton;
+            else if (position === 0 && !buildMode) template = toolboxButton;
+          } else if (!buildMode) template = separatorButton;
+        } else if (transition.type === "attach") {
+          template = [minimizeButton, maximizeButton, closeButton][position];
+        } else if (position === 2 && buildMode) template = separatorButton;
+        if (!template) continue;
+        const ghost = template.cloneNode(true);
+        ghost.removeAttribute("id");
+        ghost.hidden = false;
+        if (transition.type === "attach" && position === 1) setIcon(ghost, maximized ? "restore" : "max");
+        ghost.classList.add("control-flip-ghost");
+        ghost.setAttribute("aria-hidden", "true");
+        ghost.setAttribute("tabindex", "-1");
+        Object.assign(ghost.style, {
+          left: `${cell.x - w}px`,
+          top: `${cell.y - r}px`,
+          width: `${HEX_WIDTH}px`,
+          height: `${r * 2}px`,
+        });
+        ghost.addEventListener("animationend", () => ghost.remove(), { once: true });
+        controlGhosts.get(module.id).push(ghost);
+        document.body.append(ghost);
+      }
+    }
     return [{ id: module.id, cells: own, taken: taken[index], outline }];
   });
   for (const { tile } of buttonCells) renderTile(tile);
@@ -275,11 +435,15 @@ function drawHoneycomb({ modules }) {
 function buttonAt(x, y) {
   for (const entry of buttonCells) {
     const { button, cell, outerSides } = entry;
+    if (button.hidden) continue;
     // How far the point is inside the cell, measured from one of its sides.
     const depth = (side) => HEX_WIDTH / 2 - (x - cell.x) * side.x - (y - cell.y) * side.y;
     if (SIDES.some((side) => depth(side) < 0)) continue;
     const resizeSides = outerSides.filter((side) => depth(side) < BUTTON_BORDER);
-    return { button, leftmost: entry.leftmost, close: entry.close, resize: resizeSides.length > 0, resizeSides };
+    return {
+      button, leftmost: entry.leftmost, rightmost: entry.rightmost,
+      resize: resizeSides.length > 0, resizeSides,
+    };
   }
   return null;
 }
@@ -320,7 +484,7 @@ function edgesAt(x, y) {
   if (over?.resize) {
     return withoutJoins({
       left: over.leftmost && over.resizeSides.some((side) => side.x < 0),
-      right: over.close,
+      right: over.rightmost,
       top: true,
       bottom: false,
     }, x, y, others);

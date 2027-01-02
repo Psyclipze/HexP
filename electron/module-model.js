@@ -21,6 +21,41 @@ function requireLayout(layout) {
   }
 }
 
+function requireTileDefinition(tileDefinition) {
+  if (tileDefinition === undefined) return { groups: [], holes: [] };
+  if (!tileDefinition || typeof tileDefinition !== "object" ||
+      !Array.isArray(tileDefinition.groups) || !Array.isArray(tileDefinition.holes)) {
+    throw new TypeError("Tile definitions require groups and holes arrays");
+  }
+  const seenGroups = new Set();
+  const groups = tileDefinition.groups.map((group) => {
+    if (!group || typeof group.id !== "string" || !group.id.trim() ||
+        !Array.isArray(group.positions) || seenGroups.has(group.id)) {
+      throw new TypeError("Tile groups require unique identities and positions arrays");
+    }
+    seenGroups.add(group.id);
+    if (group.positions.some((position) => !Number.isInteger(position.q) || !Number.isInteger(position.r))) {
+      throw new TypeError("Tile positions require integer grid coordinates");
+    }
+    if (group.layer !== undefined && (!Number.isInteger(group.layer) || group.layer < 0)) {
+      throw new TypeError("Tile group layers require non-negative integers");
+    }
+    return {
+      id: group.id,
+      positions: group.positions.map((position) => ({ q: position.q, r: position.r })),
+      layer: group.layer ?? 0,
+      ...(group.visible !== undefined ? { visible: Boolean(group.visible) } : {}),
+    };
+  });
+  if (tileDefinition.holes.some((position) => !Number.isInteger(position.q) || !Number.isInteger(position.r))) {
+    throw new TypeError("Tile holes require integer grid coordinates");
+  }
+  return {
+    groups,
+    holes: tileDefinition.holes.map((position) => ({ q: position.q, r: position.r })),
+  };
+}
+
 // Host, formation and module identities and module contents are independent of Electron windows and
 // rendering. A transfer changes membership and position, not the module record or its content.
 export function createModuleModel() {
@@ -38,7 +73,9 @@ export function createModuleModel() {
   const moduleSnapshot = (module) => clone(module);
   const positionOccupied = (formation, position, exceptId) =>
     [...formation.moduleIds].some((id) => id !== exceptId &&
+      !modules.get(id).allowOverlap &&
       modules.get(id).position.q === position.q && modules.get(id).position.r === position.r);
+  const tileKey = ({ q, r }) => `${q},${r}`;
 
   return {
     createHost(id) {
@@ -64,16 +101,27 @@ export function createModuleModel() {
       return formationSnapshot(formation);
     },
 
-    addModule({ id, formationId, position, layout, ownerId = id, content = {}, detached = false }) {
+    addModule({
+      id,
+      formationId,
+      position,
+      layout,
+      ownerId = id,
+      content = {},
+      detached = false,
+      allowOverlap = false,
+      tiles,
+    }) {
       requireId(id, "Module");
       requireId(ownerId, "Module owner");
       if (typeof detached !== "boolean") throw new TypeError("Module detached state must be boolean");
+      if (typeof allowOverlap !== "boolean") throw new TypeError("Module overlap state must be boolean");
       if (modules.has(id)) throw new Error(`Module already exists: ${id}`);
       const formation = formations.get(formationId);
       if (!formation) throw new Error(`Unknown formation: ${formationId}`);
       requirePosition(position);
       requireLayout(layout);
-      if (positionOccupied(formation, position)) {
+      if (!allowOverlap && positionOccupied(formation, position)) {
         throw new Error(`Module position is occupied: ${position.q},${position.r}`);
       }
       const module = {
@@ -84,13 +132,15 @@ export function createModuleModel() {
         layout: clone(layout),
         content: clone(content),
         detached,
+        allowOverlap,
+        tiles: requireTileDefinition(tiles),
       };
       modules.set(id, module);
       formation.moduleIds.add(id);
       return moduleSnapshot(module);
     },
 
-    transferModule(id, formationId, position, layout, detached) {
+    transferModule(id, formationId, position, layout, detached, allowOverlap) {
       const module = modules.get(id);
       if (!module) throw new Error(`Unknown module: ${id}`);
       const target = formations.get(formationId);
@@ -100,7 +150,11 @@ export function createModuleModel() {
       if (detached !== undefined && typeof detached !== "boolean") {
         throw new TypeError("Module detached state must be boolean");
       }
-      if (positionOccupied(target, position, id)) {
+      if (allowOverlap !== undefined) {
+        if (typeof allowOverlap !== "boolean") throw new TypeError("Module overlap state must be boolean");
+      }
+      const nextAllowOverlap = allowOverlap ?? module.allowOverlap;
+      if (!nextAllowOverlap && positionOccupied(target, position, id)) {
         throw new Error(`Module position is occupied: ${position.q},${position.r}`);
       }
       const previous = formations.get(module.formationId);
@@ -110,6 +164,7 @@ export function createModuleModel() {
       module.position = { q: position.q, r: position.r };
       if (layout !== undefined) module.layout = clone(layout);
       if (detached !== undefined) module.detached = detached;
+      module.allowOverlap = nextAllowOverlap;
       return moduleSnapshot(module);
     },
 
@@ -123,7 +178,7 @@ export function createModuleModel() {
       return formationSnapshot(formation);
     },
 
-    setModulePlacement(id, position, layout, detached) {
+    setModulePlacement(id, position, layout, detached, allowOverlap) {
       const module = modules.get(id);
       if (!module) throw new Error(`Unknown module: ${id}`);
       requirePosition(position);
@@ -131,13 +186,25 @@ export function createModuleModel() {
       if (detached !== undefined && typeof detached !== "boolean") {
         throw new TypeError("Module detached state must be boolean");
       }
+      if (allowOverlap !== undefined) {
+        if (typeof allowOverlap !== "boolean") throw new TypeError("Module overlap state must be boolean");
+      }
       const formation = formations.get(module.formationId);
-      if (positionOccupied(formation, position, id)) {
+      const nextAllowOverlap = allowOverlap ?? module.allowOverlap;
+      if (!nextAllowOverlap && positionOccupied(formation, position, id)) {
         throw new Error(`Module position is occupied: ${position.q},${position.r}`);
       }
       module.position = { q: position.q, r: position.r };
       module.layout = clone(layout);
       if (detached !== undefined) module.detached = detached;
+      module.allowOverlap = nextAllowOverlap;
+      return moduleSnapshot(module);
+    },
+
+    setModuleTiles(id, tiles) {
+      const module = modules.get(id);
+      if (!module) throw new Error(`Unknown module: ${id}`);
+      module.tiles = requireTileDefinition(tiles);
       return moduleSnapshot(module);
     },
 
@@ -177,6 +244,27 @@ export function createModuleModel() {
     getModule(id) {
       const module = modules.get(id);
       return module ? moduleSnapshot(module) : null;
+    },
+
+    getTileOwners(formationId, position) {
+      const formation = formations.get(formationId);
+      if (!formation) throw new Error(`Unknown formation: ${formationId}`);
+      requirePosition(position);
+      const key = tileKey(position);
+      if (formation.moduleIds.size === 0) return [];
+      const owners = [];
+      for (const id of formation.moduleIds) {
+        const module = modules.get(id);
+        if (module.tiles.holes.some((hole) => tileKey(hole) === key)) continue;
+        for (const group of module.tiles.groups) {
+          if (group.visible === false) continue;
+          if (group.positions.some((tile) => tileKey(tile) === key)) {
+            owners.push({ moduleId: id, groupId: group.id, layer: group.layer });
+          }
+        }
+      }
+      return owners.sort((a, b) => a.layer - b.layer || a.moduleId.localeCompare(b.moduleId) ||
+        a.groupId.localeCompare(b.groupId));
     },
 
     getModuleScreenPosition(id) {

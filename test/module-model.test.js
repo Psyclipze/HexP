@@ -82,3 +82,49 @@ test("model validates identities, placement, origins and serializable content", 
   assert.throws(() => model.createFormation("bad", "shared", { x: NaN, y: 0 }), /finite screen coordinates/);
   assert.throws(() => model.setModuleContent("main", () => {}), /could not be cloned|structuredClone/i);
 });
+
+test("tile groups and holes support overlap and explicit ownership", () => {
+  const model = setup();
+  model.setModuleTiles("main", {
+    groups: [
+      { id: "content", positions: [{ q: 0, r: 0 }, { q: 1, r: 0 }], layer: 0 },
+      { id: "switch", positions: [{ q: 0, r: 0 }], layer: 1, visible: true },
+    ],
+    holes: [{ q: 2, r: 0 }],
+  });
+  model.addModule({
+    id: "navigation",
+    formationId: "main-formation",
+    position: { q: 0, r: 0 },
+    layout,
+    allowOverlap: true,
+    tiles: {
+      groups: [{ id: "controls", positions: [{ q: 0, r: 0 }], layer: 2 }],
+      holes: [],
+    },
+  });
+
+  assert.deepEqual(model.getTileOwners("main-formation", { q: 0, r: 0 }), [
+    { moduleId: "main", groupId: "content", layer: 0 },
+    { moduleId: "main", groupId: "switch", layer: 1 },
+    { moduleId: "navigation", groupId: "controls", layer: 2 },
+  ]);
+  assert.deepEqual(model.getTileOwners("main-formation", { q: 2, r: 0 }), []);
+  assert.equal(model.getModule("navigation").allowOverlap, true);
+});
+
+test("tile definitions validate groups and holes", () => {
+  const model = setup();
+  assert.throws(() => model.setModuleTiles("main", {
+    groups: [{ id: "bad", positions: [{ q: 0.5, r: 0 }] }],
+    holes: [],
+  }), /integer grid coordinates/);
+  assert.throws(() => model.setModuleTiles("main", {
+    groups: [
+      { id: "repeat", positions: [] },
+      { id: "repeat", positions: [] },
+    ],
+    holes: [],
+  }), /unique identities/);
+  assert.throws(() => model.setModuleTiles("main", { groups: null, holes: [] }), /groups and holes arrays/);
+});

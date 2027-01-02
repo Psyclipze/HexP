@@ -61,8 +61,11 @@ The window always covers the display's work area and never changes bounds during
 a drag. Only the honeycomb's rectangle (`area`) inside it changes. Outside the
 shape the window is invisible and click-through.
 
-- While dragging, the shape is the whole window, so a honeycomb the page has not
-  redrawn yet is not clipped.
+- During ordinary dragging, the shape is the whole window, so a honeycomb the
+  page has not redrawn yet is not clipped.
+- Live toolbox previews do not own capture; their shape stays honeycomb-shaped
+  and updates with the drawn cells. See
+  [preview clipping](./controls.md#keeping-the-preview-off-the-rest-of-the-screen).
 - At rest, the shape is the honeycomb.
 - The tint is the fill of the cell paths, not the page background.
 - The page reports pointer events; the main process reads

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,8 +14,8 @@ import {
   resizeFormation,
   restoreForDrag,
 } from "./formation.js";
-import { savedModule, saveHosts, startingModules } from "./host-state.js";
-import { findHexSnap, resizeLayout, screenToGrid, shiftLayout } from "./hex-grid.js";
+import { savedHostModules, savedModule, saveHosts, startingHosts } from "./host-state.js";
+import { compareHexSnaps, findHexSnap, resizeLayout, screenToGrid, shiftLayout } from "./hex-grid.js";
 import { createModuleModel } from "./module-model.js";
 import { applyPreview } from "./window-preview.js";
 
@@ -31,18 +32,19 @@ const MAIN_HOST = "host-main";
 const E2E_MODE = Boolean(process.env.E2E_FOLDER);
 const MAIN_SIZE = E2E_MODE ? { width: 700, height: 500 } : { width: 1000, height: 700 };
 const TOOLBOX_SIZE = E2E_MODE ? { width: 280, height: 240 } : { width: 400, height: 350 };
+const PLACEHOLDER_SIZE = { width: 240, height: 240 };
 const MINIMUM = { width: 200, height: 150 };
 const SNAP_GUARD_MS = 2000;
 const DETACH_DISTANCE = 96;
 
 const model = createModuleModel();
 const hosts = new Map();
-const moduleContent = new Map([
-  [LEAD, { text: "" }],
-  [TOOLBOX, { text: "" }],
-]);
+const moduleContent = new Map();
 const snapGuards = new Map();
+const placeholderDrags = new Map();
 let hostSequence = 0;
+let controlTransitionSequence = 0;
+let buildMode = false;
 let quitting = false;
 
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
@@ -53,10 +55,10 @@ const screens = () => ({
 });
 
 // Saved after every change, because stopping the app from VS Code does not close the windows first.
-function persist() {
+function persist(rememberOpenHosts = false) {
   if (quitting) return;
   saveHosts(stateFile(), [...hosts.values()]
-    .map((record) => ({ modules: hostModules(record), restore: record.restore })));
+    .map((record) => ({ modules: hostModules(record), restore: record.restore })), { rememberOpenHosts });
 }
 
 // A host window covers the work area of one display.
@@ -99,6 +101,8 @@ function hostModules(record) {
       ...module.layout,
       content: module.content,
       detached: module.detached,
+      allowOverlap: module.allowOverlap,
+      tiles: module.tiles,
     };
   });
 }
@@ -130,6 +134,8 @@ function recordModules(record, modules) {
         layout: layoutOf(module),
         content,
         detached: Boolean(module.detached),
+        allowOverlap: Boolean(module.allowOverlap),
+        tiles: module.tiles,
       });
     } else if (current.formationId !== record.formationId) {
       model.transferModule(
@@ -146,6 +152,7 @@ function recordModules(record, modules) {
       screenPosition(module, origin),
       layoutOf(module),
       Boolean(module.detached),
+      Boolean(module.allowOverlap),
     );
   }
 }
@@ -153,7 +160,12 @@ function recordModules(record, modules) {
 function hostLayout(record) {
   return {
     hostId: record.id,
-    modules: pageModules(hostModules(record), record.window.getBounds(), Boolean(record.restore)),
+    buildMode,
+    modules: pageModules(hostModules(record), record.window.getBounds(), Boolean(record.restore))
+      .map((module) => ({
+        ...module,
+        controlTransition: record.window.isVisible() ? record.controlTransitions.get(module.id) : undefined,
+      })),
   };
 }
 
@@ -189,13 +201,25 @@ function setupHost(modules, id, options = {}) {
     window,
     restore: null,
     drag: null,
+    paletteDrag: Boolean(options.paletteDrag),
     ready: null,
-    setModules(nextModules) {
+    controlTransitions: new Map(),
+    setModules(nextModules, transition) {
       recordModules(record, nextModules);
+      if (transition) record.controlTransitions.set(transition.moduleId, {
+        id: ++controlTransitionSequence,
+        type: transition.type,
+      });
       update();
     },
     update,
   };
+  if (options.controlTransition) {
+    record.controlTransitions.set(options.controlTransition.moduleId, {
+      id: ++controlTransitionSequence,
+      type: options.controlTransition.type,
+    });
+  }
 
   model.createHost(id);
   model.createFormation(record.formationId, id, gridOrigin(lead));
@@ -203,6 +227,7 @@ function setupHost(modules, id, options = {}) {
   recordModules(record, modules);
 
   let blurPoints = null;
+  let pendingShape = null;
   let readyResolve;
   let readyReject;
   let readyToShow = false;
@@ -210,6 +235,7 @@ function setupHost(modules, id, options = {}) {
   let hasShown = false;
   let readySignaled = false;
   let loadFailed = false;
+  let closing = false;
   record.ready = new Promise((resolve, reject) => {
     readyResolve = resolve;
     readyReject = reject;
@@ -247,11 +273,16 @@ function setupHost(modules, id, options = {}) {
     const bounds = window.getBounds();
     const layout = hostLayout(record);
     const cells = formationCells(layout.modules);
-    // While dragging the shape stays open, so it cannot clip a honeycomb that the page has not redrawn yet.
-    const rects = record.drag
+    // Ordinary drags keep capture in this host; palette drags keep it in the toolbox.
+    const rects = record.drag && !record.paletteDrag
       ? [{ x: 0, y: 0, width: bounds.width, height: bounds.height }]
       : formationShape(layout.modules, cells, bounds.width);
-    window.setShape(notched(rects, bounds.width - 1, bounds.height - 1));
+    const nativeShape = notched(rects, bounds.width - 1, bounds.height - 1);
+    if (record.paletteDrag) pendingShape = nativeShape;
+    else {
+      pendingShape = null;
+      window.setShape(nativeShape);
+    }
     window.setTitle(layout.modules.some((module) => module.id === LEAD) ? "HexP" : "HexP - Toolbox");
     const scale = screen.getDisplayMatching(bounds).scaleFactor;
     blurPoints = Float32Array.from(cells.flatMap((cell) => hexCorners(cell).flat()), (value) => value * scale);
@@ -259,7 +290,7 @@ function setupHost(modules, id, options = {}) {
   }
 
   window.loadFile(path.join(__dirname, "..", "ui", "index.html")).catch((error) => {
-    console.error(`Could not load host ${id}:`, error);
+    if (!record.cancelled) console.error(`Could not load host ${id}:`, error);
     loadFailed = true;
     readyReject(error);
     if (!window.isDestroyed()) window.close();
@@ -272,16 +303,22 @@ function setupHost(modules, id, options = {}) {
   });
   // The blur follows once the page is about to show the same cells, so they move together. Sending the
   // layout again from here would make the page redraw without end.
-  window.webContents.ipc.on("honeycomb-drawn", () => {
+  const onDrawn = () => {
+    if (closing || window.isDestroyed()) return;
     if (!blurPoints) {
       update();
       return;
+    }
+    if (pendingShape) {
+      window.setShape(pendingShape);
+      pendingShape = null;
     }
     native.update(handle, blurPoints, 6);
     if (!record.drag) preview.refresh();
     hasDrawn = true;
     maybeReady();
-  });
+  };
+  window.webContents.ipc.on("honeycomb-drawn", onDrawn);
   window.on("resize", update);
   window.on("move", update);
   window.on("maximize", update);
@@ -297,11 +334,14 @@ function setupHost(modules, id, options = {}) {
     if (id === MAIN_HOST) app.quit();
   });
   window.on("close", () => {
+    closing = true;
+    window.webContents.ipc.removeListener("honeycomb-drawn", onDrawn);
     if (id === MAIN_HOST) {
-      persist();
+      persist(true);
       quitting = true;
     }
     if (quitting || loadFailed) return;
+    persist();
     for (const module of hostModules(record)) {
       moduleContent.set(module.id, cloneContent(module.content));
       model.removeModule(module.id);
@@ -320,9 +360,9 @@ function getMainHost() {
   return findHostForModule(LEAD);
 }
 
-// A toolbox that is not open gets its own host, where it last was. It is joined by snapping it to main.
-async function openToolbox() {
-  const existing = findHostForModule(TOOLBOX);
+// A named module opens with its saved formation, or focuses its already-open host.
+async function openModule(id, size) {
+  const existing = findHostForModule(id);
   if (existing) {
     if (existing.window.isMinimized()) existing.window.restore();
     existing.window.show();
@@ -330,9 +370,19 @@ async function openToolbox() {
     return;
   }
 
-  const { module, maximized } = savedModule(stateFile(), TOOLBOX, TOOLBOX_SIZE, screens());
+  const { modules, maximized } = savedHostModules(stateFile(), id, { [id]: size }, screens());
+  for (const module of modules) {
+    if (findHostForModule(module.id)) {
+      throw new Error(`Cannot reopen ${id}: saved member ${module.id} is already open`);
+    }
+    moduleContent.set(module.id, cloneContent(module.content ?? { text: "" }));
+  }
   const record = setupHost(
-    [{ ...module, detached: true, content: cloneContent(moduleContent.get(TOOLBOX)) }],
+    modules.map((module) => ({
+      ...module,
+      detached: modules.length === 1,
+      content: cloneContent(moduleContent.get(module.id)),
+    })),
     `host-${++hostSequence}`,
     { deferShow: true },
   );
@@ -366,7 +416,12 @@ async function splitModule(record, id) {
   const away = record.restore ? -DETACH_DISTANCE : DETACH_DISTANCE;
   const modules = hostModules(record);
   const module = modules.find((item) => item.id === id);
-  if (!module || id === LEAD || module.detached) return;
+  if (!module || module.detached) return;
+  const lead = modules.find((item) => item.id === LEAD) ?? modules[0];
+  if (modules.length < 2 || module === lead) {
+    console.warn(`Cannot split ${id}: it is the only module or the formation anchor`);
+    return;
+  }
 
   const cells = wholeCells(module);
   const center = {
@@ -395,11 +450,15 @@ async function splitModule(record, id) {
     content: cloneContent(module.content),
   };
 
-  const detachedHost = setupHost([detached], `host-${++hostSequence}`, { deferShow: true });
+  const detachedHost = setupHost([detached], `host-${++hostSequence}`, {
+    deferShow: true,
+    controlTransition: { moduleId: id, type: "detach" },
+  });
   try {
     await detachedHost.ready;
   } catch (error) {
-    const origin = gridOrigin(hostModules(record).find((item) => item.id === LEAD));
+    const remaining = hostModules(record);
+    const origin = gridOrigin(remaining.find((item) => item.id === LEAD) ?? remaining[0]);
     model.transferModule(id, record.formationId, screenPosition(module, origin), layoutOf(module), false);
     detachedHost.setModules([]);
     if (!detachedHost.window.isDestroyed()) detachedHost.window.close();
@@ -412,6 +471,7 @@ async function splitModule(record, id) {
   if (record.restore) record.restore = record.restore.filter((item) => item.id !== id);
   record.setModules(hostModules(record).filter((item) => item.id !== id));
   detachedHost.window.show();
+  detachedHost.update();
   detachedHost.window.focus();
   snapGuards.set(id, Date.now() + SNAP_GUARD_MS);
   persist();
@@ -431,7 +491,7 @@ function joinModule(source, id) {
   const joinedModule = joined.find((item) => item.id === id);
   joinedModule.detached = false;
   joinedModule.content = cloneContent(module.content);
-  target.setModules(joined);
+  target.setModules(joined, { moduleId: id, type: "attach" });
   const remaining = hostModules(source).filter((item) => item.id !== id);
   source.setModules(remaining);
   if (remaining.length === 0) source.window.close();
@@ -450,22 +510,36 @@ function screenCells(record) {
 }
 
 function trySnap(source) {
-  const main = getMainHost();
-  const toolbox = findHostForModule(TOOLBOX);
-  if (!main || !toolbox || main === toolbox || main.restore || toolbox.restore) return;
-  if (main.window.isMinimized() || toolbox.window.isMinimized()) return;
-  if ((snapGuards.get(TOOLBOX) ?? 0) > Date.now()) return;
-  const snap = findHexSnap(screenCells(source), screenCells(source === main ? toolbox : main));
-  if (!snap) return;
+  if (!buildMode) return;
+  const eligible = (record) => !record.restore && !record.window.isDestroyed() &&
+    record.window.isVisible() && !record.window.isMinimized() &&
+    hostModules(record).every((module) => (snapGuards.get(module.id) ?? 0) <= Date.now());
+  if (!eligible(source)) return;
+  const cells = screenCells(source);
+  let best = null;
+  for (const target of hosts.values()) {
+    if (target === source || !eligible(target)) continue;
+    const snap = findHexSnap(cells, screenCells(target));
+    if (snap && (!best || compareHexSnaps(snap, best.snap) < 0)) {
+      best = { target, snap };
+    }
+  }
+  if (!best) return;
 
-  // The released one moves onto the other's grid, and both end up in the main host.
-  const move = (record) => (record === source ? moveFormation(hostModules(record), snap.dx, snap.dy)
-    : hostModules(record));
-  const joined = [...move(main), ...move(toolbox)].map((module) => ({ ...module, detached: false }));
-  main.setModules(joined);
-  toolbox.setModules([]);
-  toolbox.window.close();
-  main.window.show();
+  const { target, snap } = best;
+  const main = getMainHost();
+  const destination = source === main ? source : target;
+  const other = destination === source ? target : source;
+  const otherModules = hostModules(other);
+  const otherLead = otherModules.find((module) => module.id === LEAD) ?? otherModules[0];
+  const moved = moveFormation(hostModules(source), snap.dx, snap.dy);
+  const joined = (destination === source
+    ? [...moved, ...hostModules(target)]
+    : [...hostModules(target), ...moved]).map((module) => ({ ...module, detached: false }));
+  destination.setModules(joined, { moduleId: otherLead.id, type: "attach" });
+  other.setModules([]);
+  other.window.close();
+  destination.window.show();
 }
 
 function beginDrag(record, edges, moduleId) {
@@ -529,7 +603,7 @@ function endDrag(record) {
 }
 
 function fillScreen(modules, workArea) {
-  if (modules.some((module) => module.id === LEAD)) return maximizeFormation(modules, workArea);
+  if (modules.length > 1 || modules.some((module) => module.id === LEAD)) return maximizeFormation(modules, workArea);
   return modules.map((module) => ({ ...module, area: { ...workArea }, anchor: cornerAnchor(workArea.width) }));
 }
 
@@ -560,17 +634,178 @@ function onDisplayChange() {
   }
 }
 
+function placePlaceholder(targetId, point, dragging = false) {
+  const id = `placeholder-${randomUUID()}`;
+  const content = { text: "", placeholder: true };
+  moduleContent.set(id, cloneContent(content));
+
+  if (targetId) {
+    const target = findHostForModule(targetId);
+    if (!target || target.restore) return;
+    const modules = attachModule(hostModules(target), {
+      id,
+      width: PLACEHOLDER_SIZE.width,
+      height: PLACEHOLDER_SIZE.height,
+    });
+    const placed = modules.find((module) => module.id === id);
+    placed.content = cloneContent(content);
+    placed.allowOverlap = true;
+    placed.tiles = {
+      groups: [{ id: "placeholder", positions: [], layer: 0, visible: true }],
+      holes: [],
+    };
+    target.setModules(modules);
+    persist();
+    target.window.show();
+    target.window.focus();
+    return;
+  }
+
+  const { module } = savedModule(stateFile(), id, PLACEHOLDER_SIZE, screens());
+  if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    const display = screen.getDisplayNearestPoint(point);
+    const x = dragging ? Math.round(point.x - module.area.width / 2)
+      : display.workArea.x + Math.round((display.workArea.width - module.area.width) / 2);
+    const y = dragging ? Math.round(point.y - module.area.height / 2)
+      : display.workArea.y + Math.round((display.workArea.height - module.area.height) / 2);
+    module.area = { ...module.area, x, y };
+  }
+  const record = setupHost([{
+    ...module,
+    detached: true,
+    content,
+    allowOverlap: true,
+    tiles: {
+      groups: [{ id: "placeholder", positions: [], layer: 0, visible: true }],
+      holes: [],
+    },
+  }], `host-${++hostSequence}`, { deferShow: dragging, paletteDrag: dragging });
+  if (!dragging) persist();
+  return record;
+}
+
+function finishPlaceholderDrag(sender, cancelled = false) {
+  const session = placeholderDrags.get(sender);
+  if (!session) return;
+  if (!cancelled && !session.ready) {
+    session.released = true;
+    return;
+  }
+  placeholderDrags.delete(sender);
+  sender.removeListener("destroyed", session.cancel);
+  const { record } = session;
+  record.window.removeListener("closed", session.cancel);
+  if (cancelled) {
+    record.cancelled = true;
+    for (const module of hostModules(record)) {
+      model.removeModule(module.id);
+      moduleContent.delete(module.id);
+    }
+    if (record.window.isDestroyed()) {
+      model.deleteFormation(record.formationId);
+      model.deleteHost(record.id);
+    } else {
+      record.setModules([]);
+      record.window.close();
+    }
+    persist();
+  } else if (!record.window.isDestroyed()) {
+    record.paletteDrag = false;
+    endDrag(record);
+  }
+}
+
+function startPlaceholderDrag(sender) {
+  if (placeholderDrags.has(sender)) {
+    console.warn("Cannot start a placeholder drag: a drag is already pending");
+    return;
+  }
+  const owner = [...hosts.values()].find((host) => host.window.webContents === sender);
+  if (!owner || !hostModules(owner).some((module) => module.id === TOOLBOX)) {
+    console.warn("Cannot start a placeholder drag: the toolbox host could not be found");
+    return;
+  }
+  const point = screen.getCursorScreenPoint();
+  const record = placePlaceholder(null, point, true);
+  beginDrag(record, {}, hostModules(record)[0].id);
+  record.drag.moved = true;
+  const session = { record, ready: false, released: false, cancel: () => finishPlaceholderDrag(sender, true) };
+  placeholderDrags.set(sender, session);
+  sender.once("destroyed", session.cancel);
+  record.window.once("closed", session.cancel);
+  record.ready.then(() => {
+    if (placeholderDrags.get(sender) !== session || record.window.isDestroyed()) return;
+    session.ready = true;
+    record.window.showInactive();
+    record.update();
+    if (session.released) finishPlaceholderDrag(sender);
+  }).catch((error) => {
+    if (record.cancelled) return;
+    console.error("Could not start placeholder drag:", error);
+    finishPlaceholderDrag(sender, true);
+  });
+}
+
 function registerIpc() {
-  ipcMain.on("open-toolbox", () => openToolbox());
+  const building = (action) => {
+    if (buildMode) return true;
+    console.warn(`Cannot ${action}: build mode is off`);
+    return false;
+  };
+  ipcMain.on("toggle-build-mode", (event) => {
+    const record = getMainHost();
+    if (!record || record.window.webContents !== event.sender) {
+      console.warn("Only the main module can toggle build mode");
+      return;
+    }
+    buildMode = !buildMode;
+    if (!buildMode) {
+      for (const sender of placeholderDrags.keys()) finishPlaceholderDrag(sender, true);
+    }
+    for (const host of hosts.values()) host.update();
+  });
+  ipcMain.on("open-toolbox", () => {
+    if (building("open toolbox")) {
+      openModule(TOOLBOX, TOOLBOX_SIZE).catch((error) => console.error("Could not open toolbox:", error));
+    }
+  });
+  ipcMain.on("place-placeholder", (event, targetId, point) => {
+    if (!building("place placeholder")) return;
+    const bounds = [...hosts.values()].find((item) => item.window.webContents === event.sender)?.window.getBounds();
+    const screenPoint = point && bounds
+      ? { x: bounds.x + point.x, y: bounds.y + point.y }
+      : point;
+    placePlaceholder(targetId, screenPoint);
+  });
+  ipcMain.on("placeholder-drag-start", (event) => {
+    if (building("drag a placeholder")) startPlaceholderDrag(event.sender);
+  });
+  ipcMain.on("placeholder-drag-move", (event) => {
+    const session = placeholderDrags.get(event.sender);
+    if (session && !session.released) moveDrag(session.record);
+  });
+  ipcMain.on("placeholder-drag-end", (event) => {
+    const session = placeholderDrags.get(event.sender);
+    if (session) moveDrag(session.record);
+    finishPlaceholderDrag(event.sender);
+  });
+  ipcMain.on("placeholder-drag-cancel", (event) => finishPlaceholderDrag(event.sender, true));
   ipcMain.on("close-module", (event, id) => {
     const record = findHostForModule(id);
     if (record) closeModule(record, id);
   });
+  ipcMain.on("close-window", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (!record) throw new Error("The closing host could not be found");
+    record.window.close();
+  });
   ipcMain.on("split-module", (event, id) => {
+    if (!building("split module")) return;
     const record = findHostForModule(id);
     if (record) splitModule(record, id).catch((error) => console.error(`Could not split ${id}:`, error));
   });
   ipcMain.on("join-module", (event, id) => {
+    if (!building("join module")) return;
     const record = findHostForModule(id);
     if (record) joinModule(record, id);
   });
@@ -612,15 +847,24 @@ function registerIpc() {
 app.whenReady().then(() => {
   registerIpc();
   screen.on("display-metrics-changed", onDisplayChange);
-  const { modules, maximized } = startingModules(stateFile(),
+  const savedHosts = startingHosts(stateFile(),
     { [LEAD]: MAIN_SIZE, [TOOLBOX]: TOOLBOX_SIZE }, screens());
-  const main = setupHost(modules.map((module) =>
-    ({ ...module, content: cloneContent(moduleContent.get(module.id)), detached: false })), MAIN_HOST);
-  if (maximized) maximize(main);
+  for (const { modules, maximized } of savedHosts) {
+    for (const module of modules) {
+      moduleContent.set(module.id, cloneContent(module.content ?? { text: "" }));
+    }
+    const record = setupHost(modules.map((module) =>
+      ({
+        ...module,
+        content: cloneContent(moduleContent.get(module.id) ?? module.content ?? { text: "" }),
+        detached: modules.length === 1 && module.id !== LEAD,
+      })), modules.some((module) => module.id === LEAD) ? MAIN_HOST : `host-${++hostSequence}`);
+    if (maximized) maximize(record);
+  }
 });
 
 app.on("before-quit", () => {
-  persist();
+  persist(true);
   quitting = true;
 });
 
