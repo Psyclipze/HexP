@@ -6,17 +6,87 @@ Code: [`ui/renderer.js`](../../ui/renderer.js),
 
 ## Window buttons
 
-The main or anchor module has minimize, maximize and close in the last cells
+By default, the main or anchor module has minimize, maximize and close in the last cells
 of its top row, with Toolbox and Build to their left on main. Toolbox and
 attached modules' Split controls are visible only in build mode; hidden controls
 leave plain hexagons in the same positions, with no click or keyboard target.
 Other attached modules have no duplicate window controls.
 Standalone modules have their own window controls and no Split button.
 
+Placeholders have no minimize/maximize controls. In build mode their single
+control is Split when attached and Close/Delete when standalone; in normal mode
+that control is hidden. A placeholder may be standalone while building, but
+leaving build mode is refused until it is attached or deleted.
+
 Hit testing is done by the page from the pointer position (`buttonAt`), not by
 CSS: the button's cell is a hexagon, and part of it may be a resize strip. The
 hover state is a class set by the page, because CSS `:hover` would include the
 strip and the buttons move from under a still pointer.
+
+Pressing a control can also move the host: after 4px of movement the original
+cursor position starts a drag, and its release does not activate the control.
+A stationary click still performs the control action; pressing a resize strip
+does not. The original screen cursor position is prepared on press, without
+starting a drag until movement passes the threshold. Starting the drag on
+every button press broke the existing stationary-click regression; transferring
+pointer capture alone also allowed a dragged Minimize button to activate on
+release, so the subsequent click is explicitly suppressed.
+
+### Owned button tools
+
+Button tools were brought forward from the later element work. A module owns
+its button records in `content.tools`, with stable identities and module-local
+axial grid positions. Hosts still manage module attachments; their main/anchor
+module owns the host's controls. Default tools preserve their actions and
+visibility rules. Close and Split use the same `control-close` identity, so a
+moved control retains its position when the module splits or joins.
+
+In build mode, right-drag a button to another free cell inside its owner.
+Left-click still activates its action, and left-drag still moves the formation.
+Occupied cells and other modules reject the drop; Escape, pointer cancellation
+and capture loss restore the original placement. The preview turns red for an
+invalid local drop. Controls sit above sample inputs so moved tools remain
+reachable. Tools snap to existing cells without changing the window shape or blur.
+
+Right-button movement must pass 4px before a tool drag or Button palette
+creation starts. A stationary right-click instead opens a native context menu.
+Remove is available for custom tools in build mode; predefined controls and
+palette entries cannot be removed. Outside build mode the menu remains available
+on existing tools, with removal disabled. Removal validates current ownership
+and build mode again when selected, so stale menus cannot remove protected or
+transferred tools. Removing a custom tool updates its module and saved content.
+Renderer and Electron tests cover click/drag separation, disabled predefined
+removal, stale-menu rejection and removal persistence across restart. Native
+menu items are built normally; the Electron test intercepts popup presentation
+to select menu actions without blocking simulated input. The user accepted the
+menu and removal behavior in a quick manual test on 2027-01-02. Replacing the
+native boxed menu with grid-integrated cell flips is planned, not implemented.
+
+Toolbox has a second green grid cell, Button, with a circuit-style button icon.
+Right-drag it to add an unassigned button to a free cell in any open module.
+The destination module becomes the owner; editing afterward cannot transfer it.
+Attached and detached toolboxes both work. Unassigned buttons have an explicit
+tooltip and no configured action; action configuration is later work.
+
+Positions save with module content, including maximized restore layouts and
+Split/Join. A resize that removes a saved cell temporarily falls back to a free
+visible cell without overwriting the saved position. Predefined controls take
+priority over custom tools when there are too few cells; hidden custom tools
+reappear when space returns. Invalid saved tool identities, actions or grid
+coordinates are logged and rejected.
+
+Opening the toolbox's native region for a button preview caused capture loss
+in the simulated-input test: `lostpointercapture` with no held buttons followed
+the right-button press, and no button was created. Keep native regions unchanged.
+The toolbox retains capture, and other hosts render a temporary preview on their
+existing destination cells through IPC. No preview window is created. The
+[button-tool regression](../../e2e/button-tools.mjs) checks right-dragging,
+invalid drops, Escape, creation across hosts, retained actions and restart.
+Automated checks pass; the user quickly tested tool movement, creation,
+cancellation, persistence and existing actions on 2027-01-02 and reported them
+working. This is a manual smoke test, not exhaustive input verification. Larger
+tools spanning modules, transfer between owners and action configuration are
+not implemented.
 
 ### Resizing next to the buttons
 
@@ -29,9 +99,9 @@ The position of the close button changed several times:
 | 3 | In the corner, about 7px of its whole border resizes | Only the outside edges should resize. |
 | 4 | 7px strip (`BUTTON_BORDER`) only on sides without a neighbouring cell | Current. |
 
-The other buttons use the same test. The strip resizes upwards; on close also to
-the right; on the leftmost button, when its left side is exposed in a narrow
-window, also to the left.
+The other buttons use the same test. The strip follows exposed cell sides; on
+a single-cell placeholder it can resize all four edges. Opposite edges are
+never selected together just because the cell is narrow.
 
 Elsewhere on the outline, the grab zones are 28px at the sides (they are
 zigzags), 20px at top and bottom and 48px at corners.
@@ -94,14 +164,26 @@ Rules:
 - A secondary attached toolbox has Split in its corner in build mode; an anchor
   or standalone toolbox has the group's window controls. Drag in build mode to
   join another host.
-- The toolbox includes a one-hexagon placeholder tool. It currently creates a
-  240 x 240 module; single-cell creation remains open. Its live drag uses the
-  real module host and the existing snap path.
+- The toolbox's first available grid cell is the placeholder tool; its name is
+  the hover tooltip, not a separate label. Dragging it creates a 240 x 240
+  module, which can be resized down to one cell. The tool has no plus icon:
+  the cell stays green while nearby tiles tilt, brightens on hover and gains a
+  stronger green overlay during a drag.
+- The next available grid cell is Button, with a circuit-style button icon.
+  Right-dragging past 4px creates an unassigned tool on drop inside a module;
+  a stationary right-click opens its protected context menu. See
+  [owned tools](#owned-button-tools).
+- A placeholder can be an independent host while building, but build mode
+  cannot end until every placeholder is attached or deleted. In build mode it
+  has Split while attached and Close/Delete while standalone; it has no
+  minimize/maximize controls.
 
 ## Live palette drag
 
-Pressing the placeholder tool in build mode immediately creates an independent
-host centered on the cursor. The toolbox keeps pointer capture and forwards
+Pressing the toolbox's placeholder grid cell in build mode immediately creates
+an independent host centered on the cursor. The cell has no separate palette
+shape or label; hovering it shows the "Placeholder" tooltip. The toolbox keeps
+pointer capture and forwards
 move/release/cancel events to that host's normal drag lifecycle. The new window
 is shown inactive without enabling native mouse passthrough. Pointer capture
 in the toolbox routes drag input there; the preview does not take focus.
@@ -166,12 +248,22 @@ a late draw notification to check that it does not update a destroyed handle.
 
 ## Group controls and flipping
 
-On joining, the secondary module's minimize and maximize cells become plain
-hexagons and its close cell becomes Split in build mode, otherwise a plain cell.
-On splitting, the standalone module
-gets its three window controls back. The tile paths and old/new icons animate
-through a 360ms flip without changing native hit regions; reduced-motion
-settings shorten the animation.
+On joining, an ordinary secondary module's minimize and maximize cells become
+plain hexagons and its close cell becomes Split in build mode, otherwise a plain
+cell. A placeholder has Split when attached, including when it is the formation
+anchor; after splitting it has Close/Delete. It never has minimize or maximize
+controls. On splitting, ordinary standalone modules get their three window
+controls back. The ordinary control tile paths and old/new icons animate through
+a 360ms flip without changing native hit regions; reduced-motion settings
+shorten the animation.
+
+The user requested Split instead of Delete on attached placeholders. Stale
+Delete requests are rejected until splitting. When the split leaves another
+placeholder alone, mark it standalone too so build-mode exit remains blocked.
+Splitting a maximized placeholder anchor must use its saved restore layout,
+not its screen-sized maximized layout; re-anchor the remaining maximized group
+or restore a lone remaining placeholder. Focused Electron tests cover both
+placeholder-only and toolbox formations, including maximized splits.
 
 The window regression test checked the single set of group controls, edge
 resize, minimize, maximize, close and split with simulated input. The focused
@@ -188,18 +280,53 @@ window is still hidden.
 
 ## Build mode
 
-Build mode is application-wide and starts off on every launch; it is not saved
-with the formation. Only main has its toggle, between Toolbox and Minimize.
+Build mode is application-wide and starts off on every launch unless an open
+standalone placeholder requires editing; it is not saved with the formation.
+Only main has its toggle, between Toolbox and Minimize.
 The circular circuit-style build icon remains visible on both sides of the
 flip; the hexagon gains a light green tint when active. Toolbox and Split flip between
 plain cells and controls. Hidden controls do not intercept dragging or keyboard
-focus. Existing toolbox windows stay open, but their placeholder tool is disabled.
+focus. Existing toolbox windows stay open, but their Placeholder and Button
+palette entries are disabled outside build mode. Existing custom button tools
+stay visible, and their context menu disables removal outside build mode.
 
 The main process gates snapping, Toolbox opening, placeholder placement, Split
 and the programmatic Join API, so stale renderer requests cannot build while
-the mode is off. Ordinary movement, resizing, close, minimize and maximize
-remain unchanged. New hosts inherit the current mode; switching main updates
-all hosts. Native shape and blur geometry are unchanged by the flips.
+the mode is off. It also blocks ending build mode while any placeholder is
+standalone and flashes each such module red three times. Open standalone placeholders
+restored at startup start the app in build mode and receive the same alert.
+Each pulse lasts 600ms and colors only the cell fills pure red (RGB 255, 0, 0).
+Cells ripple outward from the module centre, with delays normalized from 0 to
+240ms across the visible cells. A single cell starts immediately. For a more
+noticeable but still translucent peak, tint alpha rises by 20% of its remaining
+transparency: the default 10% becomes 28%, and a customized 30% becomes 44%.
+All three pulses return to the configured normal tint. Outlines, shadows and native
+blur are not changed. Renderer tests check outward ordering and the single-cell case.
+The focused Electron test checks staggered colors, timing, maximum red,
+peak alpha (including a customized tint), restoration of the normal tint, and the absence of outline
+animation and filters. These checks pass; the user accepted the three-pulse
+ripple and blocked exit behavior in the quick checklist test on 2027-01-02.
+Placeholders have a build-only Split control when attached and Close/Delete
+when standalone, with no minimize/maximize controls. Their default 240 x 240
+size can be resized down to 40 x 47, which
+contains exactly one hexagon. Ordinary movement, resizing, close, minimize and
+maximize remain unchanged for other modules. New hosts inherit the current
+mode; switching main updates all hosts. Native shape and blur geometry are
+unchanged by the flips.
+
+One-cell standalone placeholders keep their saved position and size on restart.
+State validation uses the placeholder-specific minimum, and screen placement
+requires visibility only up to the saved cell's own dimensions; the usual 64px
+threshold would otherwise recenter a 40 x 47 cell on every launch.
+
+The user reported that a one-cell placeholder could not be enlarged or moved.
+Its Delete button occupied the cell, and the old button resize hit test could
+select opposite edges together. Further, a 40 x 47 rectangle can fall between
+grid cells after resizing, leaving no cell for the host model. Edge selection
+now follows the exposed side, and a resize that would leave no visible cell is
+expanded just enough to retain an original cell without shifting the grid.
+The focused Electron test grows and shrinks a cell from every edge, drags it
+from Delete, and checks that a stationary Delete click still works.
 
 At minimum width there may be fewer than five cells in main's top row.
 Toolbox wraps to the next row instead of losing a control or placing it outside
@@ -209,9 +336,13 @@ exposed edge of the leftmost top-row control remains a resize strip.
 Renderer tests cover default-hidden controls, ordering, toggling, tint, flip
 classes, hidden Split hit testing and narrow layouts. The focused Electron test
 checks global mode propagation, blocked build requests and snapping while off,
-and successful snapping and separation while on. These checks and all 59 unit
-tests pass. The full Electron regression also passes for movement, sizing,
-blur, frame stability, close and reopen (with build mode off after restart).
-The user reviewed the initial build-mode behavior positively. Retaining the
-icon on its active side is checked by renderer and Electron tests; visual review
-of that adjustment remains open.
+successful snapping and separation while on, one-cell placeholder resizing,
+blocked build-mode exit and startup recovery. These checks and all 69 unit
+tests pass. The latest full Electron regression failed its native hit-test
+check, although its movement, sizing, blur, frame and close checks passed;
+see [testing](./testing.md). The user reviewed the initial
+build-mode behavior positively. Retaining the icon on its active side is
+checked by renderer and Electron tests; that icon adjustment still has no
+separate explicit visual review. The placeholder/toolbox styling, one-cell
+sizing and movement, attached Split/standalone Delete, warning and tool/menu
+changes were reported working in the user's quick checklist test on 2027-01-02.

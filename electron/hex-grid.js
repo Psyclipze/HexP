@@ -1,4 +1,8 @@
-import { HEX_RADIUS, HEX_WIDTH, ROW_HEIGHT } from "../ui/honeycomb.js";
+import {
+  HEX_FIT_SLACK, HEX_RADIUS, HEX_WIDTH, hexCells, ROW_HEIGHT, gridToScreen, screenToGrid, roundGridPosition,
+} from "../ui/honeycomb.js";
+
+export { gridToScreen, screenToGrid, roundGridPosition };
 
 // How close a released window must be to a touching position to trigger a snap.
 export const SNAP_DISTANCE = 40;
@@ -74,10 +78,31 @@ export function resizeLayout({ area, anchor }, edges, dx, dy, minimum, rules = {
     height = next;
   }
   // Moving the left or top edge must not drag the cells along with it.
-  return {
+  const result = {
     area: { x, y, width, height },
     anchor: { x: anchor.x - (x - area.x), y: anchor.y - (y - area.y) },
   };
+  if ((width >= 2 * HEX_WIDTH && height >= 2 * HEX_RADIUS + ROW_HEIGHT) ||
+      hexCells(width, height, result.anchor, result.area).length) return result;
+
+  // Keep the nearest original cell if the minimum rectangle falls between grid cells.
+  const slack = HEX_FIT_SLACK;
+  const candidates = hexCells(area.width, area.height, anchor, area).flatMap((cell) => {
+    const left = edges.left ? Math.min(x, Math.floor(cell.x - HEX_WIDTH / 2 + slack)) : x;
+    const right = edges.right ? Math.max(x + width, Math.ceil(cell.x + HEX_WIDTH / 2 - slack)) : x + width;
+    const top = edges.top ? Math.min(y, Math.floor(cell.y - HEX_RADIUS + slack)) : y;
+    const bottom = edges.bottom ? Math.max(y + height, Math.ceil(cell.y + HEX_RADIUS - slack)) : y + height;
+    const next = {
+      area: { x: left, y: top, width: right - left, height: bottom - top },
+      anchor: { x: anchor.x - (left - area.x), y: anchor.y - (top - area.y) },
+    };
+    if (cell.x - HEX_WIDTH / 2 < left - slack || cell.x + HEX_WIDTH / 2 > right + slack ||
+        cell.y - HEX_RADIUS < top - slack || cell.y + HEX_RADIUS > bottom + slack) return [];
+    return [{ next, extra: next.area.width - width + next.area.height - height }];
+  });
+  candidates.sort((a, b) => a.extra - b.extra);
+  if (!candidates.length) throw new Error("Cannot resize a module without a visible cell");
+  return candidates[0].next;
 }
 
 // Moves the cells by any distance. The area stays in whole pixels and the anchor takes up the rest.
@@ -155,42 +180,6 @@ export const AXIAL_NEIGHBOURS = Object.freeze([
   Object.freeze({ q: -1, r: 1 }),
   Object.freeze({ q: 0, r: 1 }),
 ]);
-
-export function gridToScreen(position, origin = { x: 0, y: 0 }, scale = 1) {
-  if (!position || !Number.isFinite(position.q) || !Number.isFinite(position.r)) {
-    throw new TypeError("Grid positions require finite q and r coordinates");
-  }
-  if (!Number.isFinite(scale) || scale <= 0) throw new TypeError("Scale must be positive");
-  return {
-    x: origin.x + (HEX_WIDTH * (position.q + position.r / 2)) * scale,
-    y: origin.y + (ROW_HEIGHT * position.r) * scale,
-  };
-}
-
-export function screenToGrid(point, origin = { x: 0, y: 0 }, scale = 1) {
-  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-    throw new TypeError("Screen positions require finite x and y coordinates");
-  }
-  if (!Number.isFinite(scale) || scale <= 0) throw new TypeError("Scale must be positive");
-  const r = (point.y - origin.y) / (ROW_HEIGHT * scale);
-  const q = (point.x - origin.x) / (HEX_WIDTH * scale) - r / 2;
-  return roundGridPosition({ q, r });
-}
-
-export function roundGridPosition(position) {
-  if (!position || !Number.isFinite(position.q) || !Number.isFinite(position.r)) {
-    throw new TypeError("Grid positions require finite q and r coordinates");
-  }
-  let q = Math.round(position.q);
-  let r = Math.round(position.r);
-  let s = Math.round(-position.q - position.r);
-  const qDiff = Math.abs(q - position.q);
-  const rDiff = Math.abs(r - position.r);
-  const sDiff = Math.abs(s - (-position.q - position.r));
-  if (qDiff > rDiff && qDiff > sDiff) q = -r - s;
-  else if (rDiff > sDiff) r = -q - s;
-  return { q: Object.is(q, -0) ? 0 : q, r: Object.is(r, -0) ? 0 : r };
-}
 
 // The movement that puts the moving cells on the target's grid, next to it without overlapping.
 // Prefer a nearby seam, but give each accidental hole a distance penalty.

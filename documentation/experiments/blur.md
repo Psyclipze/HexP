@@ -62,6 +62,13 @@ even with the correct shape. Remove the draw listener when closing starts
 so queued notifications cannot update an invalid native handle. See
 [preview clipping](./controls.md#keeping-the-preview-off-the-rest-of-the-screen).
 
+Placeholder alerts animate only the page's cell fills, not this native blur:
+three pure-red pulses with a translucent opacity boost (10% to 28% by default)
+return to the configured tint. Button-tool movement and destination previews
+also leave native blur and regions unchanged. The user accepted the warning
+and reported no lost blur or grey fill in the quick checklist test on
+2027-01-02; this is not an additional native pixel measurement.
+
 ## Things that look like bugs
 
 - A blur cannot be judged over a plain colour; use a pattern behind it.

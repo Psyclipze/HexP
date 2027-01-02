@@ -8,6 +8,7 @@ import {
   followResize,
   gridToScreen,
   memberSides,
+  resizeLayout,
   resizedLength,
   resizeRules,
   roundGridPosition,
@@ -15,6 +16,23 @@ import {
   SNAP_DISTANCE,
 } from "../electron/hex-grid.js";
 import { cornerAnchor, HEX_RADIUS, HEX_WIDTH, hexCells, hexMesh, ROW_HEIGHT } from "../ui/honeycomb.js";
+
+test("resizing preserves a visible cell when the minimum falls between grid cells", () => {
+  const minimum = { width: HEX_WIDTH, height: Math.ceil(2 * HEX_RADIUS) };
+  const layout = { area: { x: 100, y: 100, width: 240, height: 240 }, anchor: { x: 0, y: 0 } };
+  for (const [edges, dx, dy] of [
+    [{ left: true, top: true }, 200, 200],
+    [{ right: true, bottom: true }, -200, -200],
+    [{ left: true, bottom: true }, 200, -200],
+    [{ right: true, top: true }, -200, 200],
+  ]) {
+    const result = resizeLayout(layout, edges, dx, dy, minimum);
+    assert.ok(hexCells(result.area.width, result.area.height, result.anchor, result.area).length,
+      `lost all cells while resizing ${JSON.stringify(edges)}`);
+    assert.equal(result.area.x + result.anchor.x, layout.area.x + layout.anchor.x);
+    assert.equal(result.area.y + result.anchor.y, layout.area.y + layout.anchor.y);
+  }
+});
 
 test("grid coordinates preserve negative positions and round trip through screen space", () => {
   for (const position of [{ q: 0, r: 0 }, { q: -3, r: 2 }, { q: 4, r: -5 }]) {

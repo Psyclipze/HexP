@@ -3,7 +3,44 @@ export const HEX_WIDTH = 40;
 export const HEX_RADIUS = HEX_WIDTH / Math.sqrt(3);
 export const ROW_HEIGHT = HEX_RADIUS * 1.5;
 export const HOVER_DEPTH = 4;
+export const HEX_FIT_SLACK = 0.51;
 const HOVER_RADIUS = HEX_WIDTH * 1.5;
+
+export function gridToScreen(position, origin = { x: 0, y: 0 }, scale = 1) {
+  if (!position || !Number.isFinite(position.q) || !Number.isFinite(position.r)) {
+    throw new TypeError("Grid positions require finite q and r coordinates");
+  }
+  if (!Number.isFinite(scale) || scale <= 0) throw new TypeError("Scale must be positive");
+  return {
+    x: origin.x + (HEX_WIDTH * (position.q + position.r / 2)) * scale,
+    y: origin.y + (ROW_HEIGHT * position.r) * scale,
+  };
+}
+
+export function screenToGrid(point, origin = { x: 0, y: 0 }, scale = 1) {
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    throw new TypeError("Screen positions require finite x and y coordinates");
+  }
+  if (!Number.isFinite(scale) || scale <= 0) throw new TypeError("Scale must be positive");
+  const r = (point.y - origin.y) / (ROW_HEIGHT * scale);
+  const q = (point.x - origin.x) / (HEX_WIDTH * scale) - r / 2;
+  return roundGridPosition({ q, r });
+}
+
+export function roundGridPosition(position) {
+  if (!position || !Number.isFinite(position.q) || !Number.isFinite(position.r)) {
+    throw new TypeError("Grid positions require finite q and r coordinates");
+  }
+  let q = Math.round(position.q);
+  let r = Math.round(position.r);
+  let s = Math.round(-position.q - position.r);
+  const qDiff = Math.abs(q - position.q);
+  const rDiff = Math.abs(r - position.r);
+  const sDiff = Math.abs(s - (-position.q - position.r));
+  if (qDiff > rDiff && qDiff > sDiff) q = -r - s;
+  else if (rDiff > sDiff) r = -q - s;
+  return { q: Object.is(q, -0) ? 0 : q, r: Object.is(r, -0) ? 0 : r };
+}
 
 // Pointy-top hexagons of an endless grid that fit inside the area, or with `partial` all that reach into it.
 // The anchor is where the grid starts, relative to the area, so resizing can keep existing cells still while
@@ -11,7 +48,7 @@ const HOVER_RADIUS = HEX_WIDTH * 1.5;
 export function hexCells(width, height, anchor = { x: 0, y: 0 }, offset = { x: 0, y: 0 }, partial = false) {
   const cells = [];
   // Snapped windows have anchors between pixels, so cells may stick out by half a pixel.
-  const slack = 0.51;
+  const slack = HEX_FIT_SLACK;
   const size = HEX_RADIUS * 2;
   // How far a cell may stick out of the area.
   const overX = partial ? HEX_WIDTH - 2 * slack : 0;

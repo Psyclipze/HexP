@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { validButtonTools } from "../ui/module-tools.js";
 
 // How much of a restored window has to be on a screen, so it can still be grabbed.
 const MIN_VISIBLE = 64;
@@ -31,6 +32,10 @@ export function loadWindowState(file, name, minWidth, minHeight) {
       return null;
     }
     content = state.content;
+    if (content.tools !== undefined && !validButtonTools(content.tools, { id: name, content })) {
+      console.error("Could not load window state: invalid saved tools");
+      return null;
+    }
   }
   return {
     area: { x, y, width, height },
@@ -63,7 +68,9 @@ export function loadGroupState(file) {
         members.length = 0;
         break;
       }
-      if (member.layout && !validMemberLayout(member.layout)) {
+      if (member.layout && (!validMemberLayout(member.layout) ||
+          (member.layout.content?.tools !== undefined &&
+            !validButtonTools(member.layout.content.tools, { id: member.id, content: member.layout.content })))) {
         console.error("Could not load window groups: invalid saved layout");
         members.length = 0;
         break;
@@ -150,9 +157,11 @@ export function saveWindowState(file, name, { area, anchor, maximized = false, c
 // The saved rectangle if it is still on a screen. Otherwise it is centred on the primary screen,
 // keeping the saved size as far as it fits.
 export function placeArea(saved, workAreas, primary, defaultSize) {
+  const minVisibleWidth = Math.min(MIN_VISIBLE, saved?.width ?? MIN_VISIBLE);
+  const minVisibleHeight = Math.min(MIN_VISIBLE, saved?.height ?? MIN_VISIBLE);
   const visible = saved && workAreas.some((screen) =>
-    Math.min(saved.x + saved.width, screen.x + screen.width) - Math.max(saved.x, screen.x) >= MIN_VISIBLE &&
-    Math.min(saved.y + saved.height, screen.y + screen.height) - Math.max(saved.y, screen.y) >= MIN_VISIBLE);
+    Math.min(saved.x + saved.width, screen.x + screen.width) - Math.max(saved.x, screen.x) >= minVisibleWidth &&
+    Math.min(saved.y + saved.height, screen.y + screen.height) - Math.max(saved.y, screen.y) >= minVisibleHeight);
   if (visible) return saved;
   const size = saved ?? defaultSize;
   const width = Math.min(size.width, primary.width);

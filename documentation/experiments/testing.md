@@ -35,13 +35,45 @@ visible preview cells and unchanged surrounding pixels. For just these
 checks and the reopen check, set `$env:E2E_PALETTE_VISUAL_ONLY='1'` before running
 the same command (about six seconds).
 
+### Placeholder builder and save/reopen
+
 For a focused placeholder snap check without screen capture:
 
 ```
 .\node_modules\.bin\electron.cmd e2e\placeholder-snap.mjs
 ```
 
-It uses isolated user data and simulated cursor positions with real Electron
+### Owned button tools
+
+For owned button tools:
+
+```
+node --test test\module-tools.test.js test\renderer.test.js test\host-state.test.js test\window-state.test.js
+.\node_modules\.bin\electron.cmd e2e\button-tools.mjs
+```
+
+The focused button regression uses isolated data and a work area of at least
+1200 x 800 DIP. It checks right-button editing without moving the formation,
+occupied-cell and cross-owner rejection, Escape, attached/detached toolbox
+creation, destination previews, custom button movement, retained Minimize,
+Split/Close identity and positions, maximize/restore, build-mode gating and a
+second-process restart. It also checks stationary right-click menus versus
+drags, protected controls and palette entries, custom removal, stale menus
+after leaving build mode, cross-host rejection and saved deletion. Native
+Menu objects are built, but their popup method is intercepted to inspect and
+select items without blocking simulated input. It creates no preview window. These are simulated
+input checks; the later user quick test provides basic visual/physical acceptance,
+not exhaustive verification.
+Latest owned-tool validation: all 69 unit tests and both focused Electron
+suites passed. Shared grid conversion helpers now live in the page's geometry
+module and are re-exported by the main-process grid module. The builder suite
+first timed out clicking a maximized
+placeholder anchor's Split; a repeat passed, including a new DOM hit assertion
+at that control. The intermittent timeout's cause is not established.
+
+### Placeholder regression coverage
+
+The placeholder snap regression uses isolated user data and simulated cursor positions with real Electron
 windows; it requires a work area of at least 1200 × 800 DIP.
 An isolated palette run first drives held-button input to check live creation
 under the cursor, following, free drop, immediate snap, attached/standalone
@@ -55,19 +87,55 @@ After the separate palette process, the saved-session fixture runs three app
 processes. The first saves the groups; the second opens
 the saved Toolbox group through its button. It then closes main with that group
 maximized and a standalone placeholder still open. A third process checks
-automatic host restoration, contents, maximize/restore and build mode off.
+automatic host restoration, contents and maximize/restore. An open standalone
+placeholder restores in build mode. The test now also
+drives control-button drags and one-cell growth and shrinkage from each edge,
+checks stationary Delete and resize-strip clicks, and checks the toolbox tool's
+computed tint and hover/pressed backgrounds. It checks attached placeholder
+Split, standalone Delete, stale Delete rejection, placeholder-only groups,
+and splitting maximized placeholder anchors or secondary placeholders.
 
-Latest results after removing preview mouse passthrough and guarding late draw
-notifications: 59 unit tests and both Electron suites passed sequentially,
-including normal-stacking preview region/pixel checks, retained pointer capture,
-live palette/session restoration, cancellation/closure late draws, and the full
-native appearance/frame run (65 seconds).
+### Native regression limitations
+
+Earlier results after the placeholder Split change: 62 unit tests and the
+focused Electron suite passed. The full native suite failed its "clicks on
+either module reach the host" check twice; its other checks passed. A temporary
+diagnostic found that every sampled cell centre returned the test backdrop from
+`WindowFromPoint`, although the host's native region contained a sampled
+centre. The host reported focused but not always-on-top after the test requested
+topmost stacking. The stacking cause remains unconfirmed and reopen was not
+run after the failure.
 The normal-stacking pixel check reproduced screen-wide coloring before removal
 and passed afterward. This is not exhaustive physical-input verification.
 Intermittent `UnknownVizError`/`VizSentEmptyBitmap` preview warnings and Chromium
 GPU-state warnings still appeared during otherwise successful test runs.
 Neither suite records frame sequences through snap/split, and
 the focused suite does not verify the appearance of the build icon.
+
+## User quick checklist test (2027-01-02)
+
+The user reported quickly testing all items in the latest checklist and finding
+them working. Record this as manual smoke-test acceptance of:
+
+- Toolbox Placeholder styling and the Button cell/icon.
+- One-cell shrinking, growth from each edge and movement.
+- Attached Split/standalone Delete, including maximized groups.
+- Blocked build-mode exit and the three slow, centre-outward pure-red pulses,
+  with translucent peak opacity and a return to normal tint.
+- Right-dragging tools within their owner, rejected occupied/cross-owner drops
+  and Escape cancellation.
+- Creating unassigned buttons from attached/detached toolboxes.
+- Right-click removal menus, custom removal and predefined-tool protection.
+- Tool positions/removals through restart, Split/Join and maximize/restore;
+  existing left-click actions and left-dragging the formation.
+- No reported visible flicker, grey fill or lost blur during the quick drags.
+
+This is not a new frame capture or native hit-test result. Exhaustive approach
+directions and populated destinations, focus preservation/ordering, measured
+attach/detach frames, taskbar/Alt+Tab, multiple displays/scales, performance,
+interrupted writes and packaging remain open. The retained build icon still
+has no separate explicit visual review. Do not mark the complete hybrid roadmap
+done on the basis of this quick test.
 
 ## Test machine
 
@@ -99,7 +167,8 @@ A temporary `.mjs` script outside the project, run with:
 
 Before testing snapping, Toolbox opening or module creation/separation, toggle
 build mode from the main host using `window.electronAPI.toggleBuildMode()`.
-Every app launch starts with it off; a detached host cannot toggle it.
+App launches start with it off unless an open standalone placeholder requires
+editing; a detached host cannot toggle it.
 
 The assistant's other scripts were deleted after use.
 

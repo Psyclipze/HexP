@@ -1,9 +1,9 @@
-import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, screen } from "electron";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cornerAnchor, hexCells, hexCorners, HEX_RADIUS, HEX_WIDTH, notched } from "../ui/honeycomb.js";
+import { cornerAnchor, hexCells, hexCorners, HEX_RADIUS, HEX_WIDTH, moduleCells, notched } from "../ui/honeycomb.js";
 import {
   attachModule,
   formationCells,
@@ -18,6 +18,9 @@ import { savedHostModules, savedModule, saveHosts, startingHosts } from "./host-
 import { compareHexSnaps, findHexSnap, resizeLayout, screenToGrid, shiftLayout } from "./hex-grid.js";
 import { createModuleModel } from "./module-model.js";
 import { applyPreview } from "./window-preview.js";
+import {
+  buttonToolSlots, cellAt, defaultButtonTools, ownedButtonTools, paletteToolCells, toolCellPosition, visibleButtonTools,
+} from "../ui/module-tools.js";
 
 const require = createRequire(import.meta.url);
 const native = require("../build/Release/hex_blur.node");
@@ -33,6 +36,7 @@ const E2E_MODE = Boolean(process.env.E2E_FOLDER);
 const MAIN_SIZE = E2E_MODE ? { width: 700, height: 500 } : { width: 1000, height: 700 };
 const TOOLBOX_SIZE = E2E_MODE ? { width: 280, height: 240 } : { width: 400, height: 350 };
 const PLACEHOLDER_SIZE = { width: 240, height: 240 };
+const PLACEHOLDER_MINIMUM = { width: HEX_WIDTH, height: Math.ceil(2 * HEX_RADIUS) };
 const MINIMUM = { width: 200, height: 150 };
 const SNAP_GUARD_MS = 2000;
 const DETACH_DISTANCE = 96;
@@ -44,12 +48,14 @@ const snapGuards = new Map();
 const placeholderDrags = new Map();
 let hostSequence = 0;
 let controlTransitionSequence = 0;
+let moduleAlertSequence = 0;
 let buildMode = false;
 let quitting = false;
 
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
 const screens = () => ({
   minimum: MINIMUM,
+  placeholderMinimum: PLACEHOLDER_MINIMUM,
   workAreas: screen.getAllDisplays().map((display) => display.workArea),
   primary: screen.getPrimaryDisplay().workArea,
 });
@@ -71,7 +77,11 @@ function coverDisplay(record, { workArea }) {
 const wholeCells = ({ area, anchor }) => hexCells(area.width, area.height, anchor, area);
 
 function cloneContent(content) {
-  return { ...content };
+  return structuredClone(content);
+}
+
+function isPlaceholder(module) {
+  return module.content?.placeholder === true;
 }
 
 function gridOrigin(module) {
@@ -120,7 +130,8 @@ function recordModules(record, modules) {
   model.setFormationOrigin(record.formationId, origin);
 
   for (const module of modules) {
-    const content = moduleContent.get(module.id) ?? module.content ?? { text: "" };
+    const previousContent = moduleContent.get(module.id) ?? module.content ?? { text: "" };
+    const content = { ...previousContent, tools: ownedButtonTools({ ...module, content: previousContent }) };
     module.content = cloneContent(content);
     moduleContent.set(module.id, cloneContent(content));
 
@@ -164,6 +175,7 @@ function hostLayout(record) {
     modules: pageModules(hostModules(record), record.window.getBounds(), Boolean(record.restore))
       .map((module) => ({
         ...module,
+        ...(record.moduleAlerts.has(module.id) ? { alertTransition: record.moduleAlerts.get(module.id) } : {}),
         controlTransition: record.window.isVisible() ? record.controlTransitions.get(module.id) : undefined,
       })),
   };
@@ -204,6 +216,11 @@ function setupHost(modules, id, options = {}) {
     paletteDrag: Boolean(options.paletteDrag),
     ready: null,
     controlTransitions: new Map(),
+    moduleAlerts: new Map(),
+    flashModules(ids) {
+      for (const id of ids) record.moduleAlerts.set(id, ++moduleAlertSequence);
+      update();
+    },
     setModules(nextModules, transition) {
       recordModules(record, nextModules);
       if (transition) record.controlTransitions.set(transition.moduleId, {
@@ -314,7 +331,7 @@ function setupHost(modules, id, options = {}) {
       pendingShape = null;
     }
     native.update(handle, blurPoints, 6);
-    if (!record.drag) preview.refresh();
+    if (!record.drag && !record.toolDrag) preview.refresh();
     hasDrawn = true;
     maybeReady();
   };
@@ -336,6 +353,12 @@ function setupHost(modules, id, options = {}) {
   window.on("close", () => {
     closing = true;
     window.webContents.ipc.removeListener("honeycomb-drawn", onDrawn);
+    if (record.toolDrag) {
+      record.toolDrag = false;
+      for (const host of hosts.values()) {
+        if (host !== record && !host.window.isDestroyed()) host.window.webContents.send("button-tool-preview", null);
+      }
+    }
     if (id === MAIN_HOST) {
       persist(true);
       quitting = true;
@@ -349,6 +372,10 @@ function setupHost(modules, id, options = {}) {
     persist();
   });
 
+  if (options.alertModules?.length) {
+    record.ready.then(() => record.flashModules(options.alertModules))
+      .catch((error) => console.error(`Could not alert restored placeholders in ${id}:`, error));
+  }
   return record;
 }
 
@@ -394,14 +421,22 @@ async function openModule(id, size) {
 }
 
 function closeModule(record, id) {
+  const modules = hostModules(record);
+  const module = modules.find((item) => item.id === id);
+  if (!module) return;
+  if (isPlaceholder(module) && !buildMode) {
+    console.warn(`Cannot remove placeholder ${id}: build mode is off`);
+    return;
+  }
+  if (isPlaceholder(module) && modules.length > 1) {
+    console.warn(`Cannot remove placeholder ${id}: split it from its formation first`);
+    return;
+  }
   if (id === LEAD) {
     app.quit();
     return;
   }
 
-  const modules = hostModules(record);
-  const module = modules.find((item) => item.id === id);
-  if (!module) return;
   moduleContent.set(id, cloneContent(module.content));
   model.removeModule(id);
   if (record.restore) record.restore = record.restore.filter((item) => item.id !== id);
@@ -418,12 +453,16 @@ async function splitModule(record, id) {
   const module = modules.find((item) => item.id === id);
   if (!module || module.detached) return;
   const lead = modules.find((item) => item.id === LEAD) ?? modules[0];
-  if (modules.length < 2 || module === lead) {
+  if (modules.length < 2 || (module === lead && !isPlaceholder(module))) {
     console.warn(`Cannot split ${id}: it is the only module or the formation anchor`);
     return;
   }
 
-  const cells = wholeCells(module);
+  const splitSource = record.restore && module === lead
+    ? record.restore.find((item) => item.id === id)
+    : module;
+  if (!splitSource) throw new Error(`Cannot split ${id}: its restore layout is missing`);
+  const cells = wholeCells(splitSource);
   const center = {
     x: cells.reduce((sum, cell) => sum + cell.x, 0) / cells.length,
     y: cells.reduce((sum, cell) => sum + cell.y, 0) / cells.length,
@@ -435,11 +474,11 @@ async function splitModule(record, id) {
     x: otherCells.reduce((sum, cell) => sum + cell.x, 0) / otherCells.length,
     y: otherCells.reduce((sum, cell) => sum + cell.y, 0) / otherCells.length,
   };
-  const { workArea } = screen.getDisplayMatching(module.area);
+  const { workArea } = screen.getDisplayMatching(splitSource.area);
   const horizontal = Math.abs(center.x - otherCenter.x) >= Math.abs(center.y - otherCenter.y);
   const dx = horizontal ? Math.sign(center.x - otherCenter.x) * away : 0;
   const dy = horizontal ? 0 : Math.sign(center.y - otherCenter.y) * away;
-  const shifted = shiftLayout(module, dx || (dy ? 0 : away), dy);
+  const shifted = shiftLayout(splitSource, dx || (dy ? 0 : away), dy);
   const clampedX = Math.max(workArea.x, Math.min(shifted.area.x, workArea.x + workArea.width - shifted.area.width));
   const clampedY = Math.max(workArea.y, Math.min(shifted.area.y, workArea.y + workArea.height - shifted.area.height));
   const adjusted = shiftLayout(shifted, clampedX - shifted.area.x, clampedY - shifted.area.y);
@@ -460,6 +499,7 @@ async function splitModule(record, id) {
     const remaining = hostModules(record);
     const origin = gridOrigin(remaining.find((item) => item.id === LEAD) ?? remaining[0]);
     model.transferModule(id, record.formationId, screenPosition(module, origin), layoutOf(module), false);
+    recordModules(record, hostModules(record));
     detachedHost.setModules([]);
     if (!detachedHost.window.isDestroyed()) detachedHost.window.close();
     model.deleteFormation(detachedHost.formationId);
@@ -469,7 +509,18 @@ async function splitModule(record, id) {
   }
 
   if (record.restore) record.restore = record.restore.filter((item) => item.id !== id);
-  record.setModules(hostModules(record).filter((item) => item.id !== id));
+  let remaining = hostModules(record).filter((item) => item.id !== id);
+  if (record.restore && remaining.length === 1 && isPlaceholder(remaining[0])) {
+    remaining = record.restore;
+    record.restore = null;
+  } else if (record.restore && module === lead) {
+    remaining = fillScreen(record.restore, workArea);
+  }
+  if (remaining.length === 1 && remaining[0].id !== LEAD) {
+    remaining = [{ ...remaining[0], detached: true }];
+    if (record.restore) record.restore = record.restore.map((item) => ({ ...item, detached: true }));
+  }
+  record.setModules(remaining);
   detachedHost.window.show();
   detachedHost.update();
   detachedHost.window.focus();
@@ -542,26 +593,28 @@ function trySnap(source) {
   destination.window.show();
 }
 
-function beginDrag(record, edges, moduleId) {
+function beginDrag(record, edges, moduleId, cursor = screen.getCursorScreenPoint()) {
   const modules = hostModules(record);
   record.drag = {
     moduleId,
     // A maximized formation can only be dragged out of it.
     edges: record.restore && modules.length > 1 ? {} : edges,
-    cursor: screen.getCursorScreenPoint(),
+    cursor,
     modules: modules.map((module) => ({ ...module })),
     moved: false,
   };
 }
 
 function resizeModules(modules, edges, dx, dy, workArea) {
+  const lead = modules.find((module) => module.id === LEAD) ?? modules[0];
+  const minimum = isPlaceholder(lead) ? PLACEHOLDER_MINIMUM : MINIMUM;
   if (modules.length > 1) {
-    return resizeFormation(modules, edges, dx, dy, MINIMUM, workArea);
+    return resizeFormation(modules, edges, dx, dy, minimum, workArea);
   }
   const [module] = modules;
   return [{
     ...module,
-    ...resizeLayout(module, edges, dx, dy, MINIMUM),
+    ...resizeLayout(module, edges, dx, dy, minimum),
   }];
 }
 
@@ -612,6 +665,10 @@ const displayOf = (modules) =>
 
 function maximize(record) {
   const modules = hostModules(record);
+  if (modules.length === 1 && isPlaceholder(modules[0])) {
+    console.warn(`Cannot maximize standalone placeholder ${modules[0].id}`);
+    return;
+  }
   if (record.restore) {
     recordModules(record, record.restore);
     record.restore = null;
@@ -746,17 +803,167 @@ function startPlaceholderDrag(sender) {
   });
 }
 
+function buttonToolError(message) {
+  console.warn(message);
+  return { ok: false, error: message };
+}
+
+function toolPlacement(record, moduleId, position, movingId) {
+  const modules = hostLayout(record).modules;
+  const module = modules.find((item) => item.id === moduleId);
+  if (!module) return { error: "The tool's owning module is not in this host" };
+  const taken = modules.filter((item) => item !== module)
+    .flatMap((item) => hexCells(item.width, item.height, item.anchor, item.offset));
+  const cells = moduleCells(module, taken);
+  const cell = cells.find((item) => {
+    const at = toolCellPosition(module, item);
+    return at.q === position.q && at.r === position.r;
+  });
+  if (!cell) return { error: "Drop the tool inside its owning module" };
+  const primary = (modules.find((item) => item.id === LEAD) ??
+    modules.find((item) => !isPlaceholder(item)) ?? modules[0]).id;
+  const tools = visibleButtonTools(module, module.id === primary, modules.length > 1);
+  const slots = buttonToolSlots(module, tools, cells, moduleCells(module, taken, false));
+  if (slots.some((slot) => slot.cell === cell && slot.tool.id !== movingId) ||
+      paletteToolCells(module, slots, cells).includes(cell)) {
+    return { error: "That cell already contains a tool" };
+  }
+  return { module };
+}
+
+function saveButtonTools(record, moduleId, tools) {
+  const module = hostModules(record).find((item) => item.id === moduleId);
+  const content = { ...module.content, tools };
+  moduleContent.set(moduleId, cloneContent(content));
+  model.setModuleContent(moduleId, content);
+  record.update();
+  persist();
+}
+
+function removeButtonTool(record, moduleId, toolId) {
+  if (!buildMode) return buttonToolError("Cannot remove a tool: build mode is off");
+  const module = !record.window.isDestroyed() && hostModules(record).find((item) => item.id === moduleId);
+  if (!module) return buttonToolError("Cannot remove a tool: its owning module is not in this host");
+  if (defaultButtonTools(module).some((tool) => tool.id === toolId)) {
+    return buttonToolError("Predefined tools cannot be removed");
+  }
+  const tools = ownedButtonTools(module);
+  if (!tools.some((tool) => tool.id === toolId)) return buttonToolError("Cannot remove an unknown tool");
+  saveButtonTools(record, moduleId, tools.filter((tool) => tool.id !== toolId));
+  return { ok: true };
+}
+
 function registerIpc() {
   const building = (action) => {
     if (buildMode) return true;
     console.warn(`Cannot ${action}: build mode is off`);
     return false;
   };
+  ipcMain.handle("button-tool-menu", (event, moduleId, toolId) => {
+    const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    const module = record && hostModules(record).find((item) => item.id === moduleId);
+    if (!module) return buttonToolError("Cannot open a tool menu: its owning module is not in this host");
+    const palette = moduleId === TOOLBOX && ["palette-button", "palette-placeholder"].includes(toolId);
+    if (!palette && !ownedButtonTools(module).some((tool) => tool.id === toolId)) {
+      return buttonToolError("Cannot open a menu for an unknown tool");
+    }
+    const predefined = palette || defaultButtonTools(module).some((tool) => tool.id === toolId);
+    const menu = Menu.buildFromTemplate([{
+      label: predefined ? "Remove tool (predefined)" : buildMode ? "Remove tool" : "Remove tool (build mode only)",
+      enabled: buildMode && !predefined,
+      click: () => removeButtonTool(record, moduleId, toolId),
+    }]);
+    menu.popup({ window: record.window });
+    return { ok: true };
+  });
+  ipcMain.handle("button-tool-move", (event, moduleId, toolId, position) => {
+    if (!buildMode) return buttonToolError("Cannot move a tool: build mode is off");
+    const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    if (!record) return buttonToolError("Cannot move a tool: its host is missing");
+    if (!Number.isSafeInteger(position?.q) || !Number.isSafeInteger(position?.r)) {
+      return buttonToolError("Cannot move a tool: invalid grid position");
+    }
+    const placement = toolPlacement(record, moduleId, position, toolId);
+    if (placement.error) return buttonToolError(placement.error);
+    const tools = ownedButtonTools(placement.module);
+    if (!tools.some((tool) => tool.id === toolId)) return buttonToolError("Cannot move an unknown tool");
+    saveButtonTools(record, moduleId, tools.map((tool) => tool.id === toolId ? { ...tool, position } : tool));
+    return { ok: true };
+  });
+  ipcMain.on("button-tool-drag-start", (event) => {
+    const record = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    if (!record || !hostModules(record).some((module) => module.id === TOOLBOX) || !buildMode) {
+      buttonToolError("Cannot add a button: open Toolbox in build mode first");
+      return;
+    }
+    record.toolDrag = true;
+  });
+  ipcMain.on("button-tool-drag-move", (event) => {
+    const source = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    if (!source?.toolDrag) return;
+    const cursor = screen.getCursorScreenPoint();
+    for (const record of hosts.values()) {
+      if (record === source) continue;
+      const bounds = record.window.getBounds();
+      const point = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+      const modules = hostLayout(record).modules;
+      let preview = null;
+      for (const module of modules) {
+        const taken = modules.filter((item) => item !== module)
+          .flatMap((item) => hexCells(item.width, item.height, item.anchor, item.offset));
+        const cell = cellAt(moduleCells(module, taken), point);
+        if (!cell) continue;
+        preview = { x: cell.x, y: cell.y,
+          valid: !toolPlacement(record, module.id, toolCellPosition(module, cell)).error };
+        break;
+      }
+      record.window.webContents.send("button-tool-preview", preview);
+    }
+  });
+  ipcMain.handle("button-tool-drag-end", (event, cancelled = false) => {
+    const source = [...hosts.values()].find((host) => host.window.webContents === event.sender);
+    if (!source?.toolDrag) return buttonToolError("Cannot add a button without a toolbox drag");
+    source.toolDrag = false;
+    for (const record of hosts.values()) record.window.webContents.send("button-tool-preview", null);
+    if (cancelled) return { ok: true };
+    if (!buildMode) return buttonToolError("Cannot add a button: build mode is off");
+    const cursor = screen.getCursorScreenPoint();
+    for (const record of hosts.values()) {
+      const bounds = record.window.getBounds();
+      const point = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+      const modules = hostLayout(record).modules;
+      for (const module of modules) {
+        const taken = modules.filter((item) => item !== module)
+          .flatMap((item) => hexCells(item.width, item.height, item.anchor, item.offset));
+        const cell = cellAt(moduleCells(module, taken), point);
+        if (!cell) continue;
+        const position = toolCellPosition(module, cell);
+        const placement = toolPlacement(record, module.id, position);
+        if (placement.error) return buttonToolError(placement.error);
+        saveButtonTools(record, module.id, [
+          ...ownedButtonTools(module), { id: `button-${randomUUID()}`, type: "button", action: null, position },
+        ]);
+        return { ok: true };
+      }
+    }
+    return buttonToolError("Drop the button on a free cell inside a module");
+  });
   ipcMain.on("toggle-build-mode", (event) => {
     const record = getMainHost();
     if (!record || record.window.webContents !== event.sender) {
       console.warn("Only the main module can toggle build mode");
       return;
+    }
+    if (buildMode) {
+      const blocked = [...hosts.values()].flatMap((host) =>
+        hostModules(host).filter((module) => isPlaceholder(module) && module.detached)
+          .map((module) => ({ host, id: module.id })));
+      if (blocked.length) {
+        for (const host of new Set(blocked.map(({ host: item }) => item))) {
+          host.flashModules(blocked.filter((item) => item.host === host).map(({ id }) => id));
+        }
+        return;
+      }
     }
     buildMode = !buildMode;
     if (!buildMode) {
@@ -797,6 +1004,11 @@ function registerIpc() {
   ipcMain.on("close-window", (event) => {
     const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
     if (!record) throw new Error("The closing host could not be found");
+    const modules = hostModules(record);
+    if (modules.length === 1 && isPlaceholder(modules[0])) {
+      closeModule(record, modules[0].id);
+      return;
+    }
     record.window.close();
   });
   ipcMain.on("split-module", (event, id) => {
@@ -813,6 +1025,10 @@ function registerIpc() {
     const record = findHostForModule(id);
     const module = record && hostModules(record).find((item) => item.id === id);
     if (!module) return;
+    if (content && Object.hasOwn(content, "tools")) {
+      console.warn("Use tool placement to change owned tools");
+      return;
+    }
     module.content = { ...module.content, ...content };
     moduleContent.set(id, cloneContent(module.content));
     model.setModuleContent(id, module.content);
@@ -820,15 +1036,38 @@ function registerIpc() {
   ipcMain.on("window-minimize", (event) => {
     const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
     if (!record) throw new Error("The minimizing host could not be found");
+    const modules = hostModules(record);
+    if (modules.length === 1 && isPlaceholder(modules[0])) {
+      console.warn(`Cannot minimize standalone placeholder ${modules[0].id}`);
+      return;
+    }
     record.window.minimize();
   });
   ipcMain.on("toggle-maximize", (event) => {
     const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
-    if (record) maximize(record);
+    if (!record) return;
+    const modules = hostModules(record);
+    if (modules.length === 1 && isPlaceholder(modules[0])) {
+      console.warn(`Cannot maximize standalone placeholder ${modules[0].id}`);
+      return;
+    }
+    maximize(record);
   });
-  ipcMain.on("drag-start", (event, edges, moduleId) => {
+  ipcMain.on("drag-prepare", (event) => {
     const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
-    if (record) beginDrag(record, edges, moduleId);
+    if (record) record.dragOrigin = screen.getCursorScreenPoint();
+  });
+  ipcMain.on("drag-prepare-cancel", (event) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (record) record.dragOrigin = null;
+  });
+  ipcMain.on("drag-start", (event, edges, moduleId, prepared) => {
+    const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
+    if (!record) return;
+    if (prepared && !record.dragOrigin) throw new Error("Cannot start drag without a prepared cursor");
+    const cursor = prepared ? record.dragOrigin : undefined;
+    record.dragOrigin = null;
+    beginDrag(record, edges, moduleId, cursor);
   });
   ipcMain.on("drag-move", (event) => {
     const record = [...hosts.values()].find((item) => item.window.webContents === event.sender);
@@ -849,6 +1088,11 @@ app.whenReady().then(() => {
   screen.on("display-metrics-changed", onDisplayChange);
   const savedHosts = startingHosts(stateFile(),
     { [LEAD]: MAIN_SIZE, [TOOLBOX]: TOOLBOX_SIZE }, screens());
+  const restoredPlaceholders = savedHosts.flatMap(({ modules }) =>
+    modules.length === 1 && modules[0].id !== LEAD && isPlaceholder(modules[0])
+      ? [modules[0].id]
+      : []);
+  buildMode = restoredPlaceholders.length > 0;
   for (const { modules, maximized } of savedHosts) {
     for (const module of modules) {
       moduleContent.set(module.id, cloneContent(module.content ?? { text: "" }));
@@ -858,7 +1102,8 @@ app.whenReady().then(() => {
         ...module,
         content: cloneContent(moduleContent.get(module.id) ?? module.content ?? { text: "" }),
         detached: modules.length === 1 && module.id !== LEAD,
-      })), modules.some((module) => module.id === LEAD) ? MAIN_HOST : `host-${++hostSequence}`);
+      })), modules.some((module) => module.id === LEAD) ? MAIN_HOST : `host-${++hostSequence}`,
+    { alertModules: modules.filter((module) => restoredPlaceholders.includes(module.id)).map(({ id }) => id) });
     if (maximized) maximize(record);
   }
 });

@@ -83,6 +83,44 @@ removed version with one window per module,
   and any position, in build mode. It triggers if the windows can touch within 40px. Candidate
   selection balances distance against seam gaps and limits extra travel to
   half a tile; the feel still needs user review.
+- Put the placeholder tool in an available cell of the toolbox grid, not in a
+  separate palette row; use the hover tooltip for its label. The drawn grid cell
+  is the tool's hit area.
+- Treat placeholders as edit-only standalone modules: they have no
+  minimize/maximize controls, Split detaches them and Close deletes them when
+  standalone in build mode. Build-mode exit is blocked until they are attached
+  or deleted. Pulse each blocker red three times, including when an open standalone
+  placeholder is restored at startup. Animate only the fills with pure red
+  with a translucent opacity boost at the peak (10% to 28% by default), not
+  opaque fills, red outlines or shadows. Fade back to the configured tint.
+  Stagger cells outward from the module centre by up to 240ms to add a ripple
+  (automated checks and user quick test pass); see
+  [controls](./experiments/controls.md#build-mode).
+- An attached placeholder can itself be the formation anchor. Splitting it
+  must restore its saved size when maximized and mark a remaining lone
+  placeholder standalone; see [controls](./experiments/controls.md#group-controls-and-flipping).
+- Keep the 240 x 240 creation size, but use a one-cell resize minimum (40 x 47).
+  This makes a tiny placeholder possible without changing the live drag host.
+  Validate saved standalone placeholders against this minimum, and cap the
+  screen-visibility threshold by the saved size; the usual 64px threshold
+  otherwise treats the 40 x 47 cell as off-screen.
+- A minimum-sized rectangle alone can still fall between grid cells. Preserve
+  an existing visible cell when shrinking, and do not select opposing resize
+  edges on a single control cell. Controls start movement after a small drag,
+  without activating on release; see [controls](./experiments/controls.md#build-mode).
+- Render the toolbox tool's green base tint through tile-hover animation; an
+  inline hover fill otherwise overrides its CSS class and removes the green.
+- Store button tools with their module, including stable Close/Split identity
+  and local grid positions. Right-drag edits inside the owner in build mode.
+  Keep native regions unchanged for new button drags; expanding the source region
+  caused capture loss in simulated input. Show previews on destination cells
+  instead; see [owned tools](./experiments/controls.md#owned-button-tools).
+- Wait for 4px of right-button movement before dragging a tool. A simple click
+  opens its context menu instead; custom tools can be removed in build mode,
+  while predefined tools are protected. Revalidate on menu selection, not just
+  when opening it; see [owned tools](./experiments/controls.md#owned-button-tools).
+  The current menu is native; a grid-integrated cell-flip menu is planned, not
+  implemented.
 - Keeping the fraction of a pixel in the anchor after a snap (rows are 34.64px
   apart), with half a pixel of slack in `hexCells`.
 - Searching other eligible hosts, rather than only the main/toolbox pair, lets
@@ -110,7 +148,7 @@ removed version with one window per module,
   hosts, and a drag from an unrelated host could select the wrong pair.
 - A stale Split action on the last module tried to calculate an empty group's
   centre and could crash. Check actual membership before splitting and show
-  Split only on attached secondary modules.
+  Split only on attached secondary modules or attached placeholder anchors.
 - Redrawing the honeycomb during a control flip removed its animated tile
   paths; replacement paths now continue from the same elapsed time.
 - Starting a detached host's flip before the host was shown could hide the
@@ -220,6 +258,11 @@ active session, without reopening every historical group.
 
 Details: [experiments/testing.md](./experiments/testing.md).
 
+On 2027-01-02 the user accepted the latest placeholder, warning, owned-button,
+context-menu and saved-tool checklist in a quick manual test. No visible drag
+artifacts were reported. This closes basic visual/physical checks, not exhaustive
+directions, focus, frame sequences, taskbar, multi-display or packaging checks.
+
 A temporary Electron script can import `electron/main.js`, replace
 `screen.getCursorScreenPoint` inside `app.whenReady`, and drive drags with
 `webContents.sendInputEvent`. To see flicker, record the screen with
@@ -230,6 +273,10 @@ misses it.
   capture, so nothing private is saved. Ignore its border when comparing.
 - The real mouse can disturb a run. Log the received events and rerun before
   believing an odd result.
+- A later native hit-test run returned the test backdrop at every sampled cell
+  even though the host region contained a sampled centre. The host reported
+  focused but not always-on-top after the test requested topmost stacking;
+  the cause is unconfirmed. See [testing](./experiments/testing.md).
 - Do not call `setBounds` on the app's window from the script: the app is not told
   and draws in the wrong place until the next update.
 - A striped test page needs `min-height: 100vh` on the body, or it renders white.

@@ -14,6 +14,9 @@ Code: [`ui/honeycomb.js`](../../ui/honeycomb.js),
   with the area keeps existing cells still on screen.
 - The same module is used by the main process (shape, blur) and the page
   (outlines), so they cannot drift apart.
+- Grid/screen conversion and axial rounding helpers are also shared from
+  `ui/honeycomb.js`, re-exported by `electron/hex-grid.js`. Owned tools use
+  module-local axial positions rather than host-window coordinates.
 
 ## Shape
 
@@ -66,12 +69,18 @@ shape the window is invisible and click-through.
 - Live toolbox previews do not own capture; their shape stays honeycomb-shaped
   and updates with the drawn cells. See
   [preview clipping](./controls.md#keeping-the-preview-off-the-rest-of-the-screen).
+- Owned button tools move inside their module with right-button input in build
+  mode; they do not move the formation or change native bounds, shape or blur.
+  A stationary right-click opens a menu instead. Button palette previews appear
+  on existing destination cells and create no preview window.
 - At rest, the shape is the honeycomb.
 - The tint is the fill of the cell paths, not the page background.
 - The page reports pointer events; the main process reads
   `screen.getCursorScreenPoint()` and applies the difference to the area.
 - The cursor is clamped to the work area, so the grabbed spot stays on screen.
-- Resizing moves in steps of whole cells. Minimum size 200 × 150.
+- Resizing adds/removes fixed-size cells; joined edges use whole-grid steps.
+  Ordinary module minimum size is 200 x 150. Placeholders can shrink to
+  40 x 47 (one cell), then grow again from any edge.
 
 ### Flicker
 
@@ -90,6 +99,9 @@ Side effect: taskbar and Alt+Tab pictures showed a mostly empty screen, see
 
 Native resizing is not an option: Electron does not support it for transparent
 windows.
+The user quickly checked current dragging for visible flicker, grey fill and
+lost blur on 2027-01-02 and reported it working. This is visual smoke-test
+acceptance, not a new frame-sequence measurement.
 
 ## Maximizing
 
@@ -101,8 +113,9 @@ area.
    reach into it are included (`partial`), so it is a full rectangle without the
    taskbar.
 
-- `cornerAnchor` puts a whole cell exactly in the top-right corner for the close
-  button.
+- `cornerAnchor` puts a whole cell exactly in the top-right corner for the
+  default close button. Moved tools keep saved module-local positions, and
+  default controls use whole visible cells rather than clipped edge cells.
 - The earlier area and anchor are kept in `restore` and saved, so a window
   closed while maximized opens maximized and can still be restored.
 - Dragging a maximized window restores the old size with the grabbed spot under

@@ -19,10 +19,16 @@ built. What has only been checked in part is listed
 [further down](#not-verified).
 
 Attached modules share one native window and a detached module gets its own.
-Current module types are main, toolbox and empty placeholders. The toolbox has
-one draggable tool; its palette icon is one hexagon, but it currently creates a
-240 x 240 multi-cell module. Main/toolbox and three-module attachment cases
-are tested, not every larger formation.
+Current module types are main, toolbox and empty placeholders. Hosts manage
+attachments; each module owns its button tools, including predefined controls.
+The toolbox has Placeholder and Button grid cells. Placeholder creates a 240 x 240 module that can
+be resized to one cell. Placeholders may be standalone only in build mode;
+leaving build mode requires them to be attached or deleted. Main/toolbox and
+three-module attachment cases are tested, not every larger formation.
+In build mode, right-drag tools within their owner or right-click to remove
+custom tools; predefined tools cannot be removed. The new Button tool is
+unassigned. Grid-integrated context menus, configurable actions and larger or
+cross-module tools remain future work.
 See the [hybrid roadmap](./hybrid-hosting-roadmap.md) and
 [shared-host experiment](./experiments/shared-host.md). The earlier version, with
 one native window per module, was removed; its record is in
@@ -33,7 +39,7 @@ one native window per module, was removed; its record is in
 | Requirement | Solution | State |
 | --- | --- | --- |
 | Attached modules behave as one window | One native host per attached formation | Done for tested main/toolbox and three-module attachment cases |
-| Detached modules can be independent windows | A separate native host for a detached module | Done for the toolbox and placeholder |
+| Detached modules can be independent windows | A separate native host for a detached module | Done for the toolbox; placeholders may be standalone only in build mode |
 | Modules retain identity and contents across attach/detach | Host-independent module and formation model | Partly (live input value survives split/rejoin and restarts; focus unverified) |
 | Related modules can communicate, including when detached | Group restriction or explicit configuration | Open (undecided) |
 | Browser functionality and untrusted content | Use Zenigma as a reference; review security and evaluate embedding | Open (not audited or implemented in HexP) |
@@ -53,7 +59,7 @@ one native window per module, was removed; its record is in
 | --- | --- | --- | --- |
 | Move by dragging inside; resize by dragging a side or corner | Pointer events and the cursor position; Windows cannot resize see-through windows | Done | [Moving and resizing](./experiments/window.md#moving-and-resizing) |
 | Resizing adds or removes cells; existing cells stay put | Fixed cell size and a saved grid anchor | Done | [Moving and resizing](./experiments/window.md#moving-and-resizing) |
-| No flicker while dragging, or when starting and ending | The window always covers the work area; only the honeycomb inside changes | Done for ordinary host movement/resizing and maximize/restore frame checks; live palette frames unverified | [Flicker](./experiments/window.md#flicker) |
+| No flicker while dragging, or when starting and ending | The window always covers the work area; only the honeycomb inside changes | Done for ordinary host frame checks and user quick visual test; measured live palette frames remain open | [Flicker](./experiments/window.md#flicker) |
 | Maximize fills the screen as a rectangle; restore returns | The honeycomb grows to the work area, including cut-off cells | Done | [Maximize](./experiments/window.md#maximizing) |
 | Reopen with the same position, size and cells | Saved after every change, per module | Done | [State](./experiments/preview-and-state.md#saved-position-and-size) |
 
@@ -61,17 +67,22 @@ one native window per module, was removed; its record is in
 
 | Requirement | Solution | State | Details |
 | --- | --- | --- | --- |
-| One set of close, minimize and maximize controls per window or group | Controls on the main or anchor module; other modules have Split in build mode | Done (automated checks and user review) | [Buttons](./experiments/controls.md#group-controls-and-flipping) |
-| Build mode for assembling windows and modules | Main's build hexagon toggles all hosts; starts off, keeps its icon with green tint when active; flips Toolbox and Split controls and gates assembly | Done for current controls (automated checks and initial user review; retained-icon adjustment not visually reviewed) | [Build mode](./experiments/controls.md#build-mode) |
+| One set of close, minimize and maximize controls per window or group | Ordinary controls belong to main or the eligible control module; placeholders have Split when attached and Delete when standalone, with no minimize/maximize | Done (automated checks and user quick test) | [Buttons](./experiments/controls.md#group-controls-and-flipping) |
+| Build mode for assembling windows and modules | Main's build hexagon toggles all hosts; starts off unless an unattached placeholder is restored; blocks exit until placeholders are attached or deleted | Done for tested behavior (automated checks and user quick test) | [Build mode](./experiments/controls.md#build-mode) |
 | Resize from the close button's outer edges only | 7px strip on sides without a neighbouring cell | Done | [Buttons](./experiments/controls.md#resizing-next-to-the-buttons) |
+| Drag from window controls without activating them | Start dragging after 4px of pointer movement; stationary clicks retain their actions | Done (automated checks and user quick test) | [Buttons](./experiments/controls.md#window-buttons) |
 | Red close hover that keeps the blur | Translucent red fill | Done | [Buttons](./experiments/controls.md#hover-colours) |
 | Circuit-style icons | SVG symbols; other styles kept as alternatives | Done | [Icons](./experiments/controls.md#icons) |
+| Modules own movable button tools, including their default controls | Stable tool identities and saved local grid positions; right-drag within the owner in build mode; keep existing actions and host attachment behavior | Done (focused unit/Electron checks and user quick test) | [Owned tools](./experiments/controls.md#owned-button-tools) |
+| Right-click tools to remove custom ones, not predefined controls | Native context menu on a stationary right-click; 4px separates dragging; removal is build-only and revalidated before saving | Done (renderer/Electron checks and user quick test); grid-cell menu is future work | [Owned tools](./experiments/controls.md#owned-button-tools) |
+| Add an unassigned Button tool from a toolbox grid cell | Circuit-style button icon; right-drag from attached or detached toolbox onto a free module cell without creating a window | Done (focused Electron checks and user quick test); action configuration and larger tools deferred | [Owned tools](./experiments/controls.md#owned-button-tools) |
 | Tiles press down under the cursor, with their neighbours | Individual tiles with shared corners that move in depth | Done | [Tile hover](./experiments/controls.md#tile-hover) |
 | Toolbox button opens one toolbox | Opens its saved formation, including attachments; repeated clicks focus the existing host | Done (automated Electron checks; toolbox is a placeholder) | [Saved formations](./experiments/preview-and-state.md#saved-formations) |
-| Add tools from a hexagonal palette | Create a cell-clipped placeholder host under the cursor on press, move it during the drag, then snap on release or keep it independent | Done for tested attached/standalone toolbox drags and native preview clipping (physical-mouse review open) | [Live palette drag](./experiments/controls.md#live-palette-drag) |
-| A live palette preview does not grey-fill the surrounding screen | Keep its native region cell-shaped and do not enable native mouse passthrough; the toolbox owns pointer capture | Done for normal-stacking native pixel checks at creation and after movement (physical-mouse confirmation open) | [Preview clipping](./experiments/controls.md#keeping-the-preview-off-the-rest-of-the-screen) |
+| Add placeholder modules from the toolbox grid | Use a persistently green grid cell without an icon, with a hover tooltip; brighten on hover and strengthen on drag; create a cell-clipped host under the cursor on press, then snap or keep it independent in build mode | Done (automated checks and user quick test) | [Live palette drag](./experiments/controls.md#live-palette-drag) |
+| A live palette preview does not grey-fill the surrounding screen | Keep its native region cell-shaped and do not enable native mouse passthrough; the toolbox owns pointer capture | Done for native pixel checks and user quick test; exhaustive frame capture remains open | [Preview clipping](./experiments/controls.md#keeping-the-preview-off-the-rest-of-the-screen) |
 | Closing or cancelling a preview cannot update a destroyed native handle | Remove its draw listener on close and guard closing/destroyed windows | Done for cancellation and explicit-close late-notification tests | [Late draws](./experiments/controls.md#draw-notifications-after-closing) |
-| Single-hexagon placeholders fill space and shape formations | Current placeholder is a 240 x 240 module | Open for true single-cell creation | [Roadmap](./hybrid-hosting-roadmap.md#next-implementation-and-remaining-gates) |
+| Placeholders can fill as little as one hexagon | Default size remains 240 x 240; retain a visible cell at minimum, allow growth from every edge, and preserve the size on restart | Done (automated resize/restart checks and user quick test) | [Roadmap](./hybrid-hosting-roadmap.md#next-implementation-and-remaining-gates) |
+| A placeholder cannot remain a standalone window outside build mode | Block build-mode exit and ripple pure red across cell fills three times with a translucent opacity boost at the peak; restore such open hosts in build mode | Done (Electron checks and user quick test) | [Build mode](./experiments/controls.md#build-mode) |
 
 ### Taskbar
 
@@ -83,7 +94,7 @@ one native window per module, was removed; its record is in
 
 | Requirement | Solution | State | Details |
 | --- | --- | --- | --- |
-| Every module, element and window can snap together without unexpected jumps, in build mode only | Search eligible hosts on the hex grid when released, balancing distance and seam gaps; bypass search outside build mode | Partly (placeholder and toolbox formations tested with simulated cursor; individual elements and all sides unverified) | [Snapping](./experiments/shared-host.md#snap-distance-and-seam-gaps) |
+| Every module, element and window can snap together without unexpected jumps, in build mode only | Search eligible hosts on the hex grid when released, balancing distance and seam gaps; bypass search outside build mode | Partly (placeholder/toolbox formations have automated and user quick checks; individual elements and exhaustive directions unverified) | [Snapping](./experiments/shared-host.md#snap-distance-and-seam-gaps) |
 | A joined pair is and looks like one window | One native window with one shape and blur | Done | [Shared-host](./experiments/shared-host.md) |
 | Split detaches and moves the module away | Own window, 96px away, 2s without snapping | Done | [Shared-host](./experiments/shared-host.md) |
 | Close a secondary group without closing main | The group's host closes; Split a module first to close it alone | Done (automated Electron test) | [Shared-host](./experiments/shared-host.md) |
@@ -99,18 +110,19 @@ one native window per module, was removed; its record is in
 
 | Requirement | Current basis | State |
 | --- | --- | --- |
-| Intentional holes and optional module overlap | Host-independent model accepts tile groups, holes, layers and overlap permissions | Partly (model only; renderer and host-state persistence do not use these definitions) |
+| Intentional holes and overlapping modules, tools and elements | Host-independent model accepts tile groups, holes, layers and overlap permissions; owned button tools currently occupy single existing cells | Partly (general overlap rendering and tile-definition persistence do not use these definitions) |
 | Synchronized flips reveal another module's content | Existing control flips provide an animation example, not a content-reveal system | Open |
 
 ## Not verified
 
-- Every case by hand. The user accepted the shared-host prototype, group
-  controls and initial build mode; the retained-icon adjustment and latest
-  saved-group behavior have automated evidence but no explicit visual review.
+- Exhaustive cases beyond the user's quick checklist test on 2027-01-02.
+  Placeholder sizing/controls, the warning ripple, owned tools, context menus,
+  saved tool state and ordinary actions were reported working. The retained
+  build icon still has no separate explicit review.
 - Focus preservation and richer live content across host changes.
 - Flicker in frame sequences when snapping and separating.
-- Live palette-drag frame stability and physical-mouse confirmation of the
-  latest grey-fill fix.
+- Measured live palette-drag frame stability beyond the user's quick check
+  for visible flicker, grey fill and lost blur.
 - Taskbar and Alt+Tab behavior with a detached toolbox.
 - Several displays and display scaling other than 100%.
 - Speed of a maximized window (about 3,300 tiles).
@@ -118,13 +130,13 @@ one native window per module, was removed; its record is in
 - F5 launch from VS Code was not pressed by the assistant; the same command
   (`electron.exe .`) was run.
 
-Latest verification: 59 unit tests, the extended palette/session Electron
-check, and the full native-window regression passed after removing preview mouse
-passthrough and guarding late draw notifications. Normal-stacking palette drags
-check retained capture, preview visibility and unchanged surrounding pixels;
-cancellation/closure tests check stale draws cannot update destroyed handles.
-See [testing](./experiments/testing.md) for scope; passing tests do not close
-the remaining roadmap gates.
+Latest full unit run: 69 tests passed, along with both focused Electron suites.
+The subsequent context-menu changes passed renderer and button-tool Electron
+checks. On 2027-01-02 the user quickly tested the latest checklist and reported
+all items working. This is smoke-test acceptance, not exhaustive testing. The full
+native-window regression failed its native hit-test check twice; the other
+checks passed. See [testing](./experiments/testing.md) for the diagnostic and
+remaining scope.
 
 ## Keeping this up to date
 

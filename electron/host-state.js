@@ -6,13 +6,20 @@ import {
   getSavedGroupForMember, loadGroupState, loadOpenHostState, loadWindowState, placeArea, saveGroupState, saveWindowState,
 } from "./window-state.js";
 
+function minimumFor(id, screens) {
+  return id.startsWith("placeholder-")
+    ? screens.placeholderMinimum ?? screens.minimum
+    : screens.minimum;
+}
+
 // A module at its saved place if that is still on a screen, otherwise centred on the primary screen.
-export function savedModule(file, id, size, { minimum, workAreas, primary }, layout) {
+export function savedModule(file, id, size, screens, layout) {
+  const minimum = minimumFor(id, screens);
   const saved = layout ?? loadWindowState(file, id, minimum.width, minimum.height);
   return {
     module: {
       id,
-      area: { ...placeArea(saved?.area, workAreas, primary, size) },
+      area: { ...placeArea(saved?.area, screens.workAreas, screens.primary, size) },
       anchor: { ...(saved?.anchor ?? { x: 0, y: 0 }) },
       ...(saved?.content !== undefined ? { content: saved.content } : {}),
     },
@@ -30,7 +37,8 @@ export function startingHosts(file, sizes, screens) {
   const opened = new Set(hosts[0].modules.map((module) => module.id));
   for (const id of loadOpenHostState(file)) {
     if (opened.has(id)) continue;
-    if (!sizes[id] && !loadWindowState(file, id, screens.minimum.width, screens.minimum.height)) {
+    const minimum = minimumFor(id, screens);
+    if (!sizes[id] && !loadWindowState(file, id, minimum.width, minimum.height)) {
       console.error(`Cannot reopen saved host ${id}: its layout is missing or invalid`);
       continue;
     }

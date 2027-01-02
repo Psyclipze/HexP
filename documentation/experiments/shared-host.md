@@ -6,7 +6,9 @@ window per module, which it has replaced.
 
 It hosts attached main, toolbox and placeholder modules in one work-area-sized
 transparent native window per formation. Modules have separate IDs, bounds, grid anchors, contents,
-controls and resize edges. State is saved in `%APPDATA%\hexp-browser`, in the
+owned button tools and resize edges. Hosts manage module attachments; tool
+ownership and saved local placement stay with each module.
+State is saved in `%APPDATA%\hexp-browser`, in the
 same format as the earlier version, so saved windows carry over.
 
 Implementation: [`electron/main.js`](../../electron/main.js),
@@ -64,9 +66,17 @@ extracting the shared drag geometry. After the separate-window code was removed,
 the suite had 44 tests. After the builder, control and saved-group additions,
 both Electron regressions passed. After session restoration, live palette
 dragging, the grey-fill fix and the closing-handle guard, `node --test` reports
-59 passing tests and both Electron suites pass sequentially. The native suite
+59 passing tests and both Electron suites passed sequentially at that point. The native suite
 checks normal-stacking preview pixels; the focused suite also checks late draw
 notifications after preview cancellation/closure. See [testing](./testing.md).
+
+After owned button tools, the latest full unit run passed 69 tests and both
+focused Electron suites passed. The full native-window suite's later hit-test
+failure remains unresolved; it must not be reported as currently passing.
+Subsequent context-menu/removal changes passed renderer and button-tool checks.
+The user quickly tested the latest checklist on 2027-01-02 and reported the
+basic builder/tool behavior working, including no visible drag artifacts.
+This does not replace measured attach/detach frames or exhaustive input tests.
 
 ## Parity with the separate-window app
 
@@ -125,15 +135,24 @@ together, so how much each contributed was not measured.
   is cut off there.
 - Focus transfer, all-direction snapping, multi-display/mixed-DPI support and
   taskbar/Alt+Tab behavior remain unverified.
-- The toolbox now creates a live independent host under the cursor at press and
+- The toolbox's Placeholder cell creates a live independent host under the cursor at press and
   forwards its drag to the existing host snap path. The preview stays
   cell-shaped and inactive, without native mouse passthrough. Closing stops its
   draw notifications; see [live palette drag](./controls.md#live-palette-drag).
   The old programmatic
   target-based `placePlaceholder` helper remains main-oriented and is not used
   by the toolbox. Arbitrary interior placement and overlap remain unimplemented.
-- Placeholders are multi-cell modules. Tile holes, layers and overlap
+- Placeholders start multi-cell but can shrink to one cell and grow again.
+  They can stand alone only in build mode; attached placeholders show Split,
+  standalone placeholders show Delete, and neither has minimize/maximize.
+  Tile holes, layers and overlap
   permissions exist in the model but are neither rendered nor saved yet.
+- Button tools occupy existing module cells without creating a native host.
+  Right-dragging stays inside the owner in build mode; a simple right-click
+  opens a removal menu. Only custom tools can be removed. The Button toolbox
+  cell can create an unassigned tool in any open module. Larger footprints,
+  cross-module spans and grid-integrated menus remain future work; see
+  [owned tools](./controls.md#owned-button-tools).
 
 No change to native window bounds is needed during a move or resize: the host
 keeps covering the work area, matching the existing anti-flicker strategy.
@@ -149,8 +168,10 @@ uses its first module as the resize and maximize lead.
 Electron windows with a simulated cursor and isolated user data. It passed for
 placeholder to main, main to placeholder, placeholder to detached toolbox,
 and the resulting two-module formation to main. It also checked that the
-standalone toolbox formation maximizes. This does not verify physical mouse
-input, all directions or frame transitions. Secondary group restoration was
+standalone toolbox formation maximizes. These automated checks alone do not
+verify physical input, all directions or frame transitions. The user later
+quickly checked dragging and Split/Join with physical input and reported them
+working; exhaustive directions and measured frames remain open. Secondary group restoration was
 subsequently checked as described in [saved formations](./preview-and-state.md#saved-formations).
 
 ## Snap distance and seam gaps
@@ -171,4 +192,5 @@ or individual-tile snapping.
 Unit tests check corner approaches on all four sides and the 60px maximum. The
 focused Electron test checks that a placeholder released near a main-window
 corner joins within 25px of its release point. It uses a simulated cursor, not
-physical mouse input; the visible behavior still needs user review.
+physical mouse input. The user accepted basic snapping in the quick checklist
+test on 2027-01-02; exhaustive approaches and competing hosts remain unverified.

@@ -2,6 +2,7 @@
   /* Tint drawn over the blur; raise the alpha for a more solid window. */
   --window-tint: rgba(20, 20, 28, 0.1);
   --build-tint: rgba(57, 255, 182, 0.16);
+  --tool-tint: rgba(57, 255, 182, 0.12);
 }
 
 html,
@@ -27,6 +28,10 @@ body {
   fill: var(--window-tint);
 }
 
+#honeycomb-cells .tool-cell {
+  fill: var(--tool-tint);
+}
+
 #honeycomb-lines {
   fill: none;
   stroke: #fff;
@@ -42,8 +47,19 @@ body {
   fill: rgba(196, 43, 28, 0.14);
 }
 
+@keyframes module-alert-glow {
+  0%, 100% { fill: var(--window-tint); }
+  50% { fill: rgb(from var(--window-tint) 255 0 0 / calc(alpha * 0.8 + 0.2)); }
+}
+
+.module-alert {
+  animation: module-alert-glow 600ms ease-in-out 3;
+  animation-delay: var(--module-alert-delay, 0ms);
+}
+
 .window-button {
   position: fixed;
+  z-index: 2;
   padding: 0;
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
   border: 0;
@@ -147,31 +163,42 @@ body {
   color: #fff;
 }
 
-.tool-palette {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.placeholder-tool {
-  width: 40px;
-  height: 46px;
+.placeholder-tool,
+.button-tool {
+  position: fixed;
+  z-index: 1;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 0;
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: transparent;
   cursor: grab;
 }
 
+.placeholder-tool:hover,
+.button-tool:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .placeholder-tool.dragging {
-  background: rgba(57, 255, 182, 0.25);
+  background: rgba(57, 255, 182, 0.16);
   cursor: grabbing;
 }
 
-.placeholder-tool:disabled {
+.placeholder-tool:disabled,
+.button-tool:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.tool-drag-preview {
+  z-index: 4;
+  background: rgba(57, 255, 182, 0.2);
+  cursor: grabbing;
+  pointer-events: none;
+}
+
+.tool-drag-invalid {
+  background: rgba(255, 0, 0, 0.2);
 }
 
 .window-icon:has(use[href$="-1"]) { filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.5)); }

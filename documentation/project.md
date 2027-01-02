@@ -31,7 +31,8 @@ same host; separating it should give it a host of its own.
 
 Modules should keep their identity and contents across these transitions.
 Text and placeholder contents survive the tested host transitions. Focus,
-richer live state and attach/detach frame stability still need verification.
+richer live state and measured attach/detach frame stability still need
+verification beyond the user's quick checklist test.
 Individual modules and tiles must not
 automatically require a native window.
 
@@ -48,30 +49,56 @@ This does not establish every larger formation or multiple main windows. See the
 ## Current builder basis
 
 - Main has a build toggle between Toolbox and Minimize. Build mode is global,
-  starts off, and is not saved. Its icon stays visible after the flip; green
+  starts off unless an open standalone placeholder is restored, and is not
+  saved. Its icon stays visible after the flip; green
   tint indicates the active mode. Toolbox and Split flip into view only while
   building. Module creation, snapping, Split and programmatic Join are gated.
-- Each group has one close/minimize/maximize set on main, or its first module
-  when main is absent. Other attached modules can split in build mode; the
-  anchor cannot. Closing main ends the app; closing a secondary host closes
+- Each group has one close/minimize/maximize set on main, or its first
+  non-placeholder module when main is absent. Other attached modules can split
+  in build mode. An attached placeholder can split even when it is the anchor;
+  it has no minimize/maximize and switches to Delete when standalone.
+  Closing main ends the app; closing a secondary host closes
   its whole group without forgetting the saved group.
 - Closing main snapshots every still-open host; all those hosts reopen at startup.
   Previously closed groups remain saved without opening automatically.
   Opening Toolbox restores its saved shape,
   attachments, contents and maximized/restore layouts, or focuses its existing
   host. Future named-module links should reuse the same group-reopen mechanism.
-- The toolbox has one draggable placeholder tool. Its palette button is a
-  hexagon, but the created placeholder is currently a 240 x 240 multi-cell
-  module, not yet a single-hexagon filler. Pressing the tool immediately creates
+- The toolbox has Placeholder and Button tools integrated into grid cells.
+  Placeholder has no plus icon, stays green through hover/drag, and shows its
+  name as a tooltip. Its new module starts at 240 x 240 but can shrink to one
+  cell and grow again. Pressing the tool with the left button immediately creates
   its real host under the cursor; dragging moves it, and release either snaps
   it onto an eligible formation or leaves an independent window. Dropping
   inside another module is not an overlap-placement feature.
   The inactive preview stays cell-clipped while the toolbox retains pointer
   capture, without native mouse passthrough. Closing/cancelling it stops native
   blur updates; see [live palette drag](experiments/controls.md#live-palette-drag).
+- Placeholders may be standalone only while building. Ending build mode is
+  blocked until they are attached or deleted. Each blocker receives three
+  600ms pure-red pulses, rippling outward with up to 240ms cell delay and a
+  translucent opacity boost (10% to 28% by default), then returns to its normal
+  tint without changing blur or outlines. Open standalone placeholders restore
+  in build mode with the same warning.
+- Hosts manage module attachments; modules, including the main/anchor surface
+  of a host, own their tools. Predefined window controls are button tools with
+  stable identities. Right-drag in build mode moves a tool between free cells
+  within its owner; tool ownership cannot currently transfer. Positions save
+  through Split/Join, maximize/restore and restart. Larger tools may later span
+  modules; this is not implemented.
+- Right-drag the Button toolbox cell to create an unassigned button in an open
+  module. It creates no native window. A simple right-click instead opens a
+  native context menu; custom tools can be removed in build mode, but predefined
+  tools cannot. The eventual grid-integrated menu should flip cells around the
+  target or in a line; implementation and layout are still open. Button action
+  configuration and input-field tools remain future work.
 - Hole, overlap and ordered tile-group support exists in the model only; those
   definitions are not yet rendered or saved. Control flips are not the future
   content-reveal system.
+
+On 2027-01-02 the user quickly tested the latest builder/tool checklist and
+reported it working. This covers basic manual behavior and appearance, not
+exhaustive focus, performance, frame-sequence, taskbar or multi-display checks.
 
 ## Browser functionality
 

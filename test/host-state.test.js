@@ -6,9 +6,14 @@ import test from "node:test";
 import { attachModule, maximizeFormation } from "../electron/formation.js";
 import { saveHosts, savedHostModules, savedModule, startingHosts, startingModules } from "../electron/host-state.js";
 import { loadGroupState, saveGroupState, saveWindowState } from "../electron/window-state.js";
+import { HEX_RADIUS, HEX_WIDTH } from "../ui/honeycomb.js";
 
 const workArea = { x: 0, y: 0, width: 1600, height: 900 };
 const screens = { minimum: { width: 200, height: 150 }, workAreas: [workArea], primary: workArea };
+const placeholderScreens = {
+  ...screens,
+  placeholderMinimum: { width: HEX_WIDTH, height: Math.ceil(2 * HEX_RADIUS) },
+};
 const sizes = { main: { width: 640, height: 400 }, toolbox: { width: 400, height: 320 } };
 const main = { id: "main", area: { x: 200, y: 150, width: 640, height: 400 }, anchor: { x: 0, y: 0 } };
 const pair = () => attachModule([main], { id: "toolbox", ...sizes.toolbox })
@@ -51,6 +56,24 @@ test("a saved placeholder module reopens with its layout", (context) => {
   );
 });
 
+test("a one-cell standalone placeholder reopens when its host was left open", (context) => {
+  const file = stateFile(context);
+  const placeholder = {
+    id: "placeholder-small",
+    area: { x: 500, y: 300, ...placeholderScreens.placeholderMinimum },
+    anchor: { x: 0, y: 0 },
+    content: { placeholder: true },
+  };
+  saveHosts(file, [
+    { modules: [main], restore: null },
+    { modules: [placeholder], restore: null },
+  ], { rememberOpenHosts: true });
+
+  const reopened = startingHosts(file, sizes, placeholderScreens);
+  assert.equal(reopened.length, 2);
+  assert.deepEqual(reopened[1].modules[0].area, placeholder.area);
+});
+
 test("module content is saved and restored with its window layout", (context) => {
   const file = stateFile(context);
   const modules = pair().map((module) => ({
@@ -59,6 +82,22 @@ test("module content is saved and restored with its window layout", (context) =>
   }));
   saveHosts(file, [{ modules, restore: null }]);
   assert.deepEqual(startingModules(file, sizes, screens).modules, modules);
+});
+
+test("owned tools persist with current content even while the formation is maximized", (context) => {
+  const file = stateFile(context);
+  const restore = pair();
+  const modules = maximizeFormation(restore, workArea).map((module) => ({
+    ...module,
+    content: { tools: [
+      { id: "control-close", type: "button", action: "close", position: { q: 1, r: 2 } },
+      { id: `button-${module.id}`, type: "button", action: null, position: { q: 2, r: 2 } },
+    ] },
+  }));
+  saveHosts(file, [{ modules, restore }]);
+  const reopened = startingModules(file, sizes, screens).modules;
+  assert.deepEqual(reopened.map((module) => module.content), modules.map((module) => module.content));
+  assert.deepEqual(reopened.map((module) => module.area), restore.map((module) => module.area));
 });
 
 test("a maximized formation is saved with the layouts to go back to", (context) => {

@@ -17,9 +17,17 @@ contextBridge.exposeInMainWorld("electronAPI", {
   movePlaceholderDrag: () => ipcRenderer.send("placeholder-drag-move"),
   endPlaceholderDrag: () => ipcRenderer.send("placeholder-drag-end"),
   cancelPlaceholderDrag: () => ipcRenderer.send("placeholder-drag-cancel"),
+  moveButtonTool: (module, tool, position) => ipcRenderer.invoke("button-tool-move", module, tool, position),
+  showButtonToolMenu: (module, tool) => ipcRenderer.invoke("button-tool-menu", module, tool),
+  startButtonToolDrag: () => ipcRenderer.send("button-tool-drag-start"),
+  moveButtonToolDrag: () => ipcRenderer.send("button-tool-drag-move"),
+  endButtonToolDrag: (cancelled) => ipcRenderer.invoke("button-tool-drag-end", cancelled),
+  onButtonToolPreview: (callback) => ipcRenderer.on("button-tool-preview", (_event, point) => callback(point)),
   toggleMaximize: () => ipcRenderer.send("toggle-maximize"),
   // The module is the one grabbed.
-  startDrag: (edges, module) => ipcRenderer.send("drag-start", edges, module),
+  prepareDrag: () => ipcRenderer.send("drag-prepare"),
+  cancelDragPreparation: () => ipcRenderer.send("drag-prepare-cancel"),
+  startDrag: (edges, module, prepared) => ipcRenderer.send("drag-start", edges, module, prepared),
   moveDrag: () => ipcRenderer.send("drag-move"),
   endDrag: () => ipcRenderer.send("drag-end"),
 });

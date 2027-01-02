@@ -14,13 +14,24 @@ measurements and dead ends remain in
 
 ## Current evidence and roadmap fit
 
-The latest implementation passed 59 unit tests and both Electron suites,
-run sequentially after the live-preview grey-fill fix and closing-handle guard:
+The earlier placeholder implementation passed 62 unit tests and the
+[builder/group-reopen regression](../e2e/placeholder-snap.mjs). The
 [full window regression](../e2e/app.mjs) and
-[builder/group-reopen regression](../e2e/placeholder-snap.mjs). The user accepted
+its repeat each failed the native hit-test check; see
+[testing](./experiments/testing.md). The user accepted
 the shared-host behavior, group controls and initial build-mode behavior.
-The retained build icon and latest saved-group changes have automated evidence,
-but have not yet received an explicit visual review.
+The retained build icon has automated evidence but no separate explicit visual
+review. On 2027-01-02 the user quickly checked the latest testing checklist and
+reported all items working: toolbox cells, one-cell placeholders, Split/Delete,
+the warning ripple, owned button movement/creation, context menus/removal,
+saved tool state and existing actions, with no reported visible drag artifacts.
+This closes those basic manual checks, not exhaustive focus, frame-sequence,
+taskbar or multi-display validation.
+Owned button tools have now been prioritized and implemented. All 69 unit
+tests and both focused Electron suites pass. The
+[button-tool regression](../e2e/button-tools.mjs) covers editing, creation,
+ownership, actions and saved positions. The subsequent menu changes passed
+renderer and button-tool checks; the user has now accepted their quick manual test.
 
 The additions fit the hybrid design; they do not replace it or settle the
 deferred module-dependency and multi-display decisions. Build mode intentionally
@@ -31,8 +42,16 @@ earlier checkbox before implementing a later feature.
 
 Important implementation gaps, rather than changes to the agreed direction:
 
-- The toolbox tool is one hexagon, but creates a 240 x 240 multi-cell placeholder
-  module. A true single-hexagon filler remains to be implemented.
+- The toolbox placeholder tool occupies an existing grid cell, while its new
+  module still starts at 240 x 240 and can be resized down to one cell.
+- A placeholder can be independent only while building. Build-mode exit is
+  blocked until it is attached or deleted; restoring an open standalone
+  placeholder starts build mode and flashes it three times. The user-requested alert
+  has automated coverage and the user's quick visual acceptance.
+- Button-tool identity, ownership, grid placement and persistence are now
+  implemented ahead of the wider element work. Right-dragging stays inside
+  the owner in build mode. General overlapping ownership, multi-cell tools,
+  tools spanning modules and action configuration remain later work.
 - Live palette drags now create and move the new host under the cursor, then
   reuse host snapping on release. The legacy programmatic `placePlaceholder`
   target path still uses main-oriented placement; the toolbox no longer uses it.
@@ -67,19 +86,25 @@ Important implementation gaps, rather than changes to the agreed direction:
   and browser content: group restrictions versus explicit configuration will
   be decided after the hosting approach is proven.
 - [ ] Decide which module types can be detached or hosted independently, and
-  how any module-specific constraints are expressed.
+  how any module-specific constraints are expressed. Placeholder is the first
+  constrained type: standalone only in build mode, with deletion available
+  there and no minimize/maximize controls.
 - [x] Use main as the anchor when present, otherwise the first module. A
-  secondary host closes its whole group; a secondary attached module can split.
+  secondary host closes its whole group; an attached placeholder can split
+  even when it is the anchor.
 - [ ] Decide behavior for multiple main windows and any module-specific
   ownership exceptions. Three-module attachment is tested, not a complete policy.
 - [x] Use one set of window controls per formation, on main or the formation's
   anchor. Other attached modules have Split instead of their window controls;
-  main remains the anchor and does not split away.
+  main remains the anchor and does not split away. Placeholders are an
+  exception: Split detaches them, and Close deletes them only while standalone
+  in build mode; they have no minimize/maximize controls.
 - [x] Implement and automatically verify build mode: main has a toggle between
   Toolbox and Minimize;
   Toolbox and Split flip into view only while building. Snapping and adding or
   separating modules require build mode; normal movement and sizing remain
-  available. Build mode applies to all hosts and starts off on each app launch.
+  available. Build mode applies to all hosts and starts off on each app launch
+  unless an open standalone placeholder requires editing.
   The build icon stays visible on both sides of the flip, with green tint while
   active. The user accepted initial build mode; the retained icon needs review.
 - [ ] Decide how taskbar entries are presented when attached versus detached.
@@ -129,12 +154,42 @@ separate-window app. Still images alone do not prove the absence of flicker.
   candidates and formations with more than two modules.
 - [x] Unit-test membership, identity, ownership, coordinate conversions,
   geometry, negative coordinates, rounding and shared corners.
+- [x] Bring forward module-owned button tools, including predefined controls,
+  with stable identities and persisted local grid positions. Right-drag only
+  within the owner in build mode; reject occupied cells and preserve ordinary
+  actions, Split/Join and maximize/restore (automated checks and user quick test).
+- [x] Add a Button toolbox grid cell and circuit-style icon. Right-drag creates
+  an unassigned button in a destination module, including from a detached
+  toolbox, with no extra native window (automated checks and user quick test).
+- [x] Open a context menu on a simple right-click instead of dragging. Allow
+  custom-tool removal only in build mode; protect predefined tools and
+  revalidate stale menu requests. Persist removal across restart (renderer
+  and focused Electron checks plus user quick test).
+- [x] Review owned button tools with physical mouse input and visually
+  (user quick checklist test on 2027-01-02).
+- [ ] Replace the native boxed context menu with grid-integrated cell flips,
+  around the target or in a line; layout and implementation remain future work.
+- [ ] Extend tools to configurable actions, larger footprints and cross-module
+  spans or ownership transfer when needed.
 
 ## 2. Attach and detach
 
-- [x] Add a one-hexagon placeholder tool to the toolbox palette; create a
-  placeholder module or independent window. Creation is currently multi-cell.
-- [ ] Make the created placeholder a single hexagon.
+- [x] Make an existing toolbox grid cell the placeholder tool, with its name
+  available as a hover tooltip. It creates a 240 x 240 placeholder module.
+- [x] Keep the tool green through tile hover, remove its plus icon, and add
+  hover/pressed feedback (automated checks and user quick test).
+- [x] Allow a placeholder to resize down to one hexagon; the module may start
+  multi-cell. Grow and shrink again from every edge with simulated input.
+- [x] Drag a formation from a control after pointer movement without activating
+  the   control; preserve stationary clicks (simulated input and user quick test).
+- [x] Keep placeholders standalone only while building. Block build-mode exit
+  while one is unattached, ripple pure red outward across each blocking
+  module's cells three times with a translucent peak opacity boost, and restore open standalone
+  placeholders in build mode with the same alert (automated checks and user quick test).
+- [x] Give placeholders no minimize/maximize controls. Show Split while attached
+  and Delete while standalone in build mode; reject stale attached Delete
+  requests. Verify main, toolbox and placeholder-only formations, including
+  placeholder anchors and maximized splits (simulated input).
 - [x] Create the new module under the cursor at palette press, move its real
   host while the toolbox retains capture, and snap or keep it independent on
   release. Verify attached/standalone toolbox sources, quick release, pointer
@@ -146,8 +201,10 @@ separate-window app. Still images alone do not prove the absence of flicker.
   caused grey screen fill despite the correct shape.
 - [x] Stop native blur updates when a preview starts closing; test late draw
   notifications after cancellation and explicit closure without a handle crash.
+- [x] Quick-check live palette dragging/snapping with physical mouse input,
+  including visible flicker, grey fill and blur (user checklist test).
 - [ ] Extend live palette snapping tests to more populated destination
-  formations and real physical-mouse input.
+  formations and exhaustive physical-input cases.
 - [x] Snap current placeholder, toolbox and main hosts in build mode; support
   moving a two-module formation onto main to form a three-module group.
 - [ ] Enable every module, element, window and formation to snap to others on
@@ -157,7 +214,8 @@ separate-window app. Still images alone do not prove the absence of flicker.
   Individual tiles and tile groups remain future work.
 - [x] Transfer current modules to the shared host; Split creates an independent
   host and moves the secondary module away, with a 96px baseline and 2s rejoin
-  guard. Hide Split on standalone/anchor modules and guard stale requests.
+  guard. Hide Split on standalone and ordinary anchor modules, but allow
+  attached placeholder anchors to split; guard stale requests.
 - [x] Preserve module identity and placeholder/text contents through tested
   split/rejoin transitions without duplicate modules.
 - [ ] Preserve and test focus and richer live content during host transitions;
@@ -177,7 +235,9 @@ agreed appearance and behavior, not just pass model tests.
 the programmatic Join API, retaining its text value. Placeholders join main and
 a standalone toolbox, and the toolbox/placeholder formation joins main.
 Build requests and snapping are blocked when build mode is off. Candidate
-travel is capped at 60px; the 40px trigger is unchanged. Exhaustive real-input
+travel is capped at 60px; the 40px trigger is unchanged. The user quickly checked
+the latest drag, Split/Join and persistence behavior and reported it working.
+Exhaustive real-input
 directions, attach/detach frame sequences and focus transfer remain open.
 
 ## 3. Formation actions and lifecycle
@@ -232,13 +292,17 @@ directions, attach/detach frame sequences and focus transfer remain open.
   Test Toolbox close/reopen and a second-process restart with isolated user data.
 - [x] Restore an independent maximized toolbox formation after restarting
   Electron, then restore its previous layout.
+- [x] Reopen a one-cell standalone placeholder at its saved size and position,
+  in build mode with its startup alert.
 - [ ] Test truly interrupted writes/runs.
 
 All formations are saved, including closed secondary groups. Main close or
 normal application quit also saves which hosts are open: these reopen at startup.
 Previously closed groups wait for a named-module request such as Toolbox.
 Standalone placeholders reopen if left open at shutdown, but still have no
-dedicated button to reopen them after they are closed individually.
+dedicated button to reopen them after they are closed individually. Restoring
+one starts in build mode and flashes it three times, including at the one-cell
+minimum; build mode cannot end until it is attached or deleted.
 
 ## Replacing the separate-window app
 
@@ -278,8 +342,12 @@ dedicated button to reopen them after they are closed individually.
   automatically faster.
 - [ ] Test multiple displays, non-100% scaling, missing displays and a packaged
   `.exe` on another computer where available; record anything not tested.
-- [x] Confirm current standalone windows, controls, hover, transparency, saved
-  state and other applications' painting in the full Electron regression.
+- [x] Confirm baseline standalone windows, controls, hover, transparency, saved
+  state and other applications' painting in the earlier full Electron regression.
+- [ ] Resolve the subsequent full native-window hit-test failure and rerun that
+  regression after the latest builder/tool changes.
+- [x] Obtain a quick user visual/physical-input review of the latest builder
+  and tool checklist; record acceptance and its limited scope.
 - [ ] Obtain a visual review of the complete behavior and record failures and
   non-obvious fixes in [tried-ideas.md](./tried-ideas.md) and
   [experiments/](./experiments/).
@@ -289,14 +357,21 @@ verified together. Baseline tests for separate windows are not proof for it.
 
 ## Next implementation and remaining gates
 
-The next builder work is a true single-hexagon placeholder. Live cursor-following
-palette placement is now implemented using the existing host snap path.
-Single-cell creation closes the remaining basic filler-tool gap rather than
-adding more placement policy. Explain the proposed implementation briefly and obtain
-the user's approval before starting another roadmap implementation.
+Toolbox now has Placeholder and Button grid cells. Placeholders can resize to
+one cell while remaining temporary standalone windows only in build mode.
+Modules own movable button tools, and simple right-click menus remove custom
+tools while protecting predefined ones. The user accepted the latest checklist
+in a quick test; those basic manual checks are done.
 
-After that, finish stage 2's real-input and attach/detach-frame validation,
-focus handling and the remaining lifecycle checks. Hole/overlap rendering,
-tile-state persistence and synchronized content flips remain later work;
-control-button flips do not implement content reveal. Browser, taskbar,
-performance, multi-display and packaging gates are still open.
+The planned grid-integrated context menu and input-field tool are listed in
+[todo](../todo.md). The remaining hosting gates include exhaustive stage 2
+input and attach/detach-frame validation, focus handling and lifecycle checks.
+Explain the proposed
+implementation briefly and obtain the user's approval before starting another
+roadmap implementation.
+
+General overlapping tool/element ownership, tile-state persistence and
+synchronized content flips remain later work; the toolbox cell integration
+does not implement overlapping tile persistence, and control-button flips do
+not implement content reveal. Browser, taskbar, performance, multi-display and
+packaging gates are still open.

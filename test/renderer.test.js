@@ -28,6 +28,10 @@ class Element {
   preventDefault() {}
   stopPropagation() {}
   querySelector(selector) {
+    const child = selector.startsWith(".")
+      ? this.children.find((element) => element.className === selector.slice(1))
+      : this.children.find((element) => element.tagName === selector);
+    if (child) return child;
     this.elements ??= {};
     return this.elements[selector] ??= new Element();
   }
@@ -62,6 +66,7 @@ test("a shared window draws its modules as one surface with their own buttons", 
   const split = [];
   const updates = [];
   const toolDrags = [];
+  const deleted = [];
   globalThis.document = {
     body,
     getElementById(id) {
@@ -77,12 +82,16 @@ test("a shared window draws its modules as one surface with their own buttons", 
   globalThis.window = {
     electronAPI: {
       onLayout: (callback) => { onLayout = callback; },
+      onButtonToolPreview() {},
       getLayout: async () => ({ modules: [main, toolbox], buildMode: true }),
       drawn() {},
+      prepareDrag() {},
+      cancelDragPreparation() {},
       startDrag: (edges, id) => starts.push({ edges, id }),
       moveDrag() {},
       endDrag() {},
       closeWindow: () => closed.push("window"),
+      closeModule: (id) => deleted.push(id),
       splitModule: (id) => split.push(id),
       joinModule() {},
       updateModuleContent: (id, content) => updates.push({ id, content }),
@@ -98,7 +107,7 @@ test("a shared window draws its modules as one surface with their own buttons", 
     const count = starts.length;
     pointer("pointerdown", x, y, target);
     if (starts.length === count) return null;
-    body.listeners.lostpointercapture();
+    body.listeners.lostpointercapture({ target: body });
     return starts.at(-1);
   };
   const edgeNames = ({ edges }) => Object.keys(edges).filter((edge) => edges[edge]);
@@ -125,7 +134,20 @@ test("a shared window draws its modules as one surface with their own buttons", 
     toolboxInput.value = "preserved";
     toolboxInput.listeners.input();
     assert.deepEqual(updates, [{ id: "toolbox", content: { text: "preserved" } }]);
-    const placeholderTool = toolboxContent.children[0].children[1];
+    const placeholderTool = toolboxContent.children.find((child) => child.className === "placeholder-tool");
+    assert.equal(placeholderTool.title, "Placeholder");
+    assert.equal(placeholderTool.getAttribute("aria-label"), "Add placeholder");
+    assert.ok(!toolboxContent.children.some((child) => child.textContent === "Placeholder"),
+      "the toolbox kept a separate placeholder label");
+    const paletteCell = hexCells(toolbox.width, toolbox.height, toolbox.anchor, toolbox.offset)[0];
+    assert.equal(parseFloat(placeholderTool.style.left), paletteCell.x - 20);
+    assert.equal(parseFloat(placeholderTool.style.top), paletteCell.y - HEX_RADIUS);
+    const toolTile = elements.get("honeycomb-cells").children.find((tile) => tile.classList.contains("tool-cell"));
+    assert.ok(toolTile, "the tool was not integrated into an existing grid cell");
+    assert.equal(toolTile.style.fill, "var(--tool-tint)");
+    pointer("pointermove", paletteCell.x, paletteCell.y);
+    for (let time = 16; frames.length && time < 3000; time += 16) frames.shift()(time);
+    assert.ok(toolTile.style.fill.includes("var(--tool-tint)"), "hover tilt replaced the tool's green tint");
     const toolDown = () => placeholderTool.listeners.pointerdown({
       button: 0, pointerId: 1,
       preventDefault() {}, stopPropagation() {},
@@ -200,6 +222,74 @@ test("a shared window draws its modules as one surface with their own buttons", 
     assert.ok(attachedToolbox.every((button) => button.removed), "closed module kept its buttons");
     assert.equal(elements.get("honeycomb-cells").children.length,
       hexCells(main.width, main.height, main.anchor, main.offset).length);
+
+    const placeholder = {
+      ...module("placeholder-1", 600, 40),
+      height: Math.ceil(2 * HEX_RADIUS),
+      content: { placeholder: true },
+      offset: { x: 600, y: 30 },
+      alertTransition: 1,
+    };
+    onLayout({ modules: [placeholder], buildMode: true });
+    const placeholderControls = added.filter((button) => !button.removed &&
+      button.getAttribute("data-module-id") === placeholder.id);
+    assert.deepEqual(placeholderControls.map((button) => button.getAttribute("data-action")), ["close"]);
+    assert.equal(placeholderControls[0].title, "Delete placeholder");
+    assert.deepEqual(deleted, []);
+    placeholderControls[0].listeners.click();
+    assert.deepEqual(deleted, [placeholder.id]);
+    assert.ok(elements.get("honeycomb-cells").children[0].classList.contains("module-alert"),
+      "an alerted placeholder did not animate");
+    assert.ok(elements.get("honeycomb-lines").children.every((line) => !line.classList.contains("module-alert")),
+      "the alert changed the cell outlines");
+    assert.equal(elements.get("honeycomb-cells").children[0].style["--module-alert-delay"], "0ms",
+      "a single-cell alert was delayed");
+
+    const largePlaceholder = { ...placeholder, width: 240, height: 240, alertTransition: 2 };
+    onLayout({ modules: [main, largePlaceholder], buildMode: true });
+    const largeCells = hexCells(240, 240, largePlaceholder.anchor, largePlaceholder.offset);
+    const mainCellCount = hexCells(main.width, main.height, main.anchor, main.offset).length;
+    const drawnCells = elements.get("honeycomb-cells").children;
+    assert.ok(drawnCells.slice(0, mainCellCount).every((cell) => !cell.classList.contains("module-alert")),
+      "the ripple alerted an unrelated module");
+    const ripple = drawnCells.slice(mainCellCount).map((cell, index) => ({
+      delay: parseFloat(cell.style["--module-alert-delay"]),
+      distance: Math.hypot(largeCells[index].x - largePlaceholder.offset.x - 120,
+        largeCells[index].y - largePlaceholder.offset.y - 120),
+    })).sort((a, b) => a.distance - b.distance);
+    assert.equal(ripple[0].delay, 0, "the ripple did not start at the centre");
+    assert.equal(ripple.at(-1).delay, 240, "the ripple did not reach the outer cells in 240ms");
+    assert.ok(ripple.every((cell, index) => index === 0 || cell.delay >= ripple[index - 1].delay),
+      "the ripple did not travel outward");
+
+    const anotherPlaceholder = { ...placeholder, id: "placeholder-2", offset: { x: 640, y: 30 } };
+    onLayout({ modules: [placeholder, anotherPlaceholder], buildMode: true });
+    const attachedPlaceholders = added.filter((button) => !button.removed &&
+      [placeholder.id, anotherPlaceholder.id].includes(button.getAttribute("data-module-id")));
+    assert.deepEqual(attachedPlaceholders.map((button) => button.getAttribute("data-action")), ["split", "split"]);
+    assert.ok(placeholderControls[0].removed, "the anchor placeholder kept its standalone Delete control");
+    attachedPlaceholders[0].listeners.click();
+    assert.equal(split.at(-1), placeholder.id);
+
+    onLayout({ modules: [placeholder], buildMode: true });
+    const detachedPlaceholder = added.find((button) => !button.removed &&
+      button.getAttribute("data-module-id") === placeholder.id);
+    assert.equal(detachedPlaceholder.getAttribute("data-action"), "close");
+    assert.equal(detachedPlaceholder.title, "Delete placeholder");
+
+    onLayout({ modules: [main, placeholder], buildMode: true });
+    const placeholderSplit = added.find((button) => !button.removed &&
+      button.getAttribute("data-module-id") === placeholder.id);
+    assert.equal(placeholderSplit.getAttribute("data-action"), "split");
+    assert.equal(placeholderSplit.title, "Split");
+    onLayout({ modules: [main, placeholder], buildMode: false });
+    assert.equal(added.find((button) => !button.removed &&
+      button.getAttribute("data-module-id") === placeholder.id).hidden, true);
+
+    onLayout({ modules: [placeholder], buildMode: false });
+    const hiddenPlaceholderClose = added.find((button) => !button.removed &&
+      button.getAttribute("data-module-id") === placeholder.id);
+    assert.equal(hiddenPlaceholderClose.hidden, true);
   } finally {
     Object.assign(globalThis, saved);
   }
@@ -224,6 +314,8 @@ test("window buttons and hover tilt work during layout changes", async () => {
   let ended = 0;
   let toolboxOpened = 0;
   let buildToggled = 0;
+  const toolMenus = [];
+  const toolMoves = [];
   let buildMode = false;
   let joinedBack = 0;
   let frameId = 0;
@@ -248,8 +340,11 @@ test("window buttons and hover tilt work during layout changes", async () => {
   globalThis.window = {
     electronAPI: {
       onLayout: (callback) => { onLayout = callback; },
+      onButtonToolPreview() {},
       getLayout: async () => ({ modules: [layout] }),
       drawn() {},
+      prepareDrag() {},
+      cancelDragPreparation() {},
       startDrag(edges) { started++; startedEdges = edges; draw(); },
       moveDrag() {
         moved++;
@@ -260,6 +355,14 @@ test("window buttons and hover tilt work during layout changes", async () => {
       openToolbox() { toolboxOpened++; },
       toggleBuildMode() { buildToggled++; buildMode = !buildMode; draw(); },
       joinModule() { joinedBack++; },
+      showButtonToolMenu(module, tool) {
+        toolMenus.push({ module, tool });
+        return Promise.resolve({ ok: true });
+      },
+      moveButtonTool(module, tool, position) {
+        toolMoves.push({ module, tool, position });
+        return Promise.resolve({ ok: true });
+      },
     },
   };
   const flush = () => {
@@ -273,7 +376,9 @@ test("window buttons and hover tilt work during layout changes", async () => {
   };
   const paths = () => elements.get("honeycomb-cells").children.map((path) => path.getAttribute("d"));
   const points = (path) => path.slice(1, -1).split("L").map((pair) => pair.split(",").map(Number));
-  const pointer = (name, x, y) => body.listeners[name]({ clientX: x, clientY: y, button: 0, pointerId: 1 });
+  const pointer = (name, x, y, button = 0) => body.listeners[name]({
+    clientX: x, clientY: y, button, pointerId: 1, preventDefault() {},
+  });
   const windowButtons = () => body.children.filter((element) => element.listeners.click && !element.removed);
   const left = (button) => parseFloat(button.style.left);
   const middle = (button) => parseFloat(button.style.top) + HEX_RADIUS;
@@ -297,7 +402,9 @@ test("window buttons and hover tilt work during layout changes", async () => {
     assert.ok(elements.get("honeycomb-cells").children.some((tile) =>
       tile.style.fill === "var(--build-tint)"), "active build hexagon is not tinted");
     pointer("pointerdown", left(toolbox) + 20, middle(toolbox));
-    assert.equal(started, 0, "toolbox button started a drag");
+    assert.equal(started, 0, "a button click started a drag");
+    pointer("pointerup", left(toolbox) + 20, middle(toolbox));
+    assert.equal(ended, 0, "a button click ended a drag");
     toolbox.listeners.click();
     assert.equal(toolboxOpened, 1);
     const flat = paths();
@@ -323,7 +430,7 @@ test("window buttons and hover tilt work during layout changes", async () => {
     }
     flush();
     const beforeRelease = paths();
-    body.listeners.lostpointercapture();
+    body.listeners.lostpointercapture({ target: body });
     assert.equal(ended, 1);
     assert.deepEqual(paths(), beforeRelease, "drag-end redraw lost the tilt");
 
@@ -352,7 +459,9 @@ test("window buttons and hover tilt work during layout changes", async () => {
     pointer("pointerdown", left(build) + 2, middle(build));
     assert.equal(started, 2);
     assert.equal(startedEdges.left, true, "the leftmost control's exposed side must resize the window");
-    body.listeners.lostpointercapture();
+    pointer("pointerup", left(build) + 2, middle(build));
+    body.listeners.lostpointercapture({ target: body });
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     const buildPosition = left(build);
     build.listeners.click();
@@ -363,6 +472,27 @@ test("window buttons and hover tilt work during layout changes", async () => {
     assert.equal(inactiveBuild.getAttribute("aria-pressed"), "false");
     assert.ok(!elements.get("honeycomb-cells").children.some((tile) =>
       tile.style.fill === "var(--build-tint)"));
+
+    const menuPoint = { x: left(inactiveBuild) + 20, y: middle(inactiveBuild) };
+    pointer("pointerdown", menuPoint.x, menuPoint.y, 2);
+    pointer("pointermove", menuPoint.x + 2, menuPoint.y, 2);
+    pointer("pointerup", menuPoint.x + 2, menuPoint.y, 2);
+    assert.deepEqual(toolMenus, [{ module: "main", tool: "control-build" }],
+      "a stationary right-click outside build mode did not request a tool menu");
+    assert.equal(toolMoves.length, 0, "a right-click moved the tool");
+    inactiveBuild.listeners.click();
+    const activeBuild = windowButtons().find((button) => button.getAttribute("data-action") === "build");
+    const activePoint = { x: left(activeBuild) + 20, y: middle(activeBuild) };
+    const destination = hexCells(layout.width, layout.height, layout.anchor, layout.offset)[16];
+    pointer("pointerdown", activePoint.x, activePoint.y, 2);
+    pointer("pointermove", destination.x, destination.y, 2);
+    pointer("pointerup", destination.x, destination.y, 2);
+    assert.equal(toolMenus.length, 1, "a right-drag also requested a context menu");
+    assert.equal(toolMoves.length, 1, "a right-drag did not move the tool");
+    pointer("pointerdown", activePoint.x, activePoint.y, 2);
+    body.listeners.pointercancel();
+    assert.equal(toolMenus.length, 1, "cancelling a right-click opened a context menu");
+    assert.equal(toolMoves.length, 1, "cancelling a right-click moved the tool");
 
     // A standalone toolbox has only the three window controls, not Split or Join.
     layout = { ...layout, id: "toolbox", detached: true };

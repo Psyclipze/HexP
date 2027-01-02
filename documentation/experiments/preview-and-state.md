@@ -35,7 +35,8 @@ incorrect".
 ## Saved position and size
 
 Stored in `window-state.json` in Electron's `userData` folder, one entry per
-window name: `{ x, y, width, height, anchor, maximized }`.
+module name: `{ x, y, width, height, anchor, maximized, content }`. Content
+includes text/placeholder state and owned button tools with local grid positions.
 
 - It is the honeycomb's rectangle and grid anchor, not the window bounds, which
   are only the work area. The anchor restores the same cells.
@@ -44,7 +45,9 @@ window name: `{ x, y, width, height, anchor, maximized }`.
   VS Code.
 - While maximized, the values to restore to are saved.
 - A rectangle with less than 64px on any screen is centred on the primary
-  display, keeping its size as far as it fits.
+  display, keeping its size as far as it fits. For a smaller module, cap that
+  visibility threshold by its own width/height so a one-cell placeholder is not
+  needlessly recentered.
 - Coordinates and size must be integers. The anchor may be any finite number,
   because a snapped grid lies between pixels
   ([grouping.md](./grouping.md#fractions-of-a-pixel)).
@@ -53,7 +56,7 @@ window name: `{ x, y, width, height, anchor, maximized }`.
 ## Saved formations
 
 `__groups` stores each host's membership and per-module layouts, anchors,
-contents and maximized/restore state. Main's group is always opened at startup.
+contents (including owned tools) and maximized/restore state. Main's group is always opened at startup.
 This preserves the current rectangle-derived shape. Tile definitions, holes,
 layer order and overlap permissions are not yet serialized; their model support
 is not evidence that a future custom tile-based shape will reopen unchanged.
@@ -94,6 +97,15 @@ After a separate palette-test process, the saved-session fixture runs three
 processes: the second closes main with a maximized
 toolbox group and standalone placeholder still open, and the third verifies
 that all three hosts reopen with their contents and restore layouts. Build mode
-starts off in every restored host.
+starts off unless an open standalone placeholder is restored; that starts the
+app in build mode with a three-pulse warning.
+
+Owned button positions and removals save immediately with module content, not
+only at shutdown. Current tools are taken from the live module even while its
+saved geometry comes from a maximized restore layout. The
+[button-tool regression](../../e2e/button-tools.mjs) verifies saved positions,
+Split/Close identity and removal across restart. On 2027-01-02 the user also
+quickly checked restart, Split/Join, maximize/restore and tool removals, and
+reported them working. Truly interrupted writes/runs remain untested.
 
 Zenigma offsets a second main window from the first; HexP cannot open one yet.
